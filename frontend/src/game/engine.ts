@@ -5,7 +5,7 @@ export const COUNTDOWN_SECONDS = 3;
 export function createState(level: Level): GameState {
   return {
     player: { ...level.start },
-    enemies: level.enemies.map(({ x, y, vy }) => ({ x, y, vy })),
+    enemies: level.enemies.map(({ x, y, vx = 0, vy = 0 }) => ({ x, y, vx, vy })),
     collected: level.coins.map(() => false),
     deaths: 0,
     status: "playing",
@@ -37,17 +37,34 @@ function isBlocked(level: Level, center: Point): boolean {
   return outOfBounds || level.walls.some((wall) => rectsOverlap(rect, wall));
 }
 
+function moveEnemyAxis(
+  enemy: GameState["enemies"][number],
+  axis: "x" | "y",
+  min: number | undefined,
+  max: number | undefined,
+  dt: number,
+) {
+  const velocityKey = axis === "x" ? "vx" : "vy";
+  const velocity = enemy[velocityKey];
+  if (min === undefined || max === undefined || min >= max || velocity === 0) return;
+
+  const next = enemy[axis] + velocity * dt;
+  if (next < min) {
+    enemy[axis] = min;
+    enemy[velocityKey] = Math.abs(velocity);
+  } else if (next > max) {
+    enemy[axis] = max;
+    enemy[velocityKey] = -Math.abs(velocity);
+  } else {
+    enemy[axis] = next;
+  }
+}
+
 function moveEnemies(level: Level, state: GameState, dt: number) {
   state.enemies.forEach((enemy, i) => {
     const def = level.enemies[i];
-    enemy.y += enemy.vy * dt;
-    if (enemy.y < def.minY) {
-      enemy.y = def.minY;
-      enemy.vy = Math.abs(enemy.vy);
-    } else if (enemy.y > def.maxY) {
-      enemy.y = def.maxY;
-      enemy.vy = -Math.abs(enemy.vy);
-    }
+    moveEnemyAxis(enemy, "x", def.minX, def.maxX, dt);
+    moveEnemyAxis(enemy, "y", def.minY, def.maxY, dt);
   });
 }
 
@@ -76,6 +93,7 @@ function touchCoin(level: Level, state: GameState): boolean {
     (coin, i) => !state.collected[i] && circleHitsRect(coin.x, coin.y, coin.radius, rect),
   );
   if (index === -1) return false;
+
   state.status = "question";
   state.pendingCoin = index;
   return true;
