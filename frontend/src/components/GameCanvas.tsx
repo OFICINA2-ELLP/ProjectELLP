@@ -99,18 +99,34 @@ export default function GameCanvas() {
   const stateRef = useRef<GameState>(createState(LEVEL));
   const questionRef = useRef<Question | null>(null);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
+  const [feedback, setFeedback] = useState<{ message: string } | null>(null);
+
+  useEffect(() => {
+    if (!feedback) return;
+
+    const timer = window.setTimeout(() => setFeedback(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   const handleRestart = useCallback(() => {
     restart(LEVEL, stateRef.current);
     questionRef.current = null;
     setHud(INITIAL_HUD);
+    setFeedback(null);
   }, []);
 
   const handleAnswer = useCallback((optionIndex: number) => {
     const question = questionRef.current;
-    if (!question) return;
-    answerQuestion(LEVEL, stateRef.current, optionIndex === question.correctIndex);
+    const state = stateRef.current;
+    if (!question || state.status !== "question") return;
+
+    const correct = optionIndex === question.correctIndex;
+    answerQuestion(LEVEL, state, correct);
     questionRef.current = null;
+
+    setFeedback(
+      correct ? null : { message: "Resposta incorreta. Você voltou ao início." },
+    );
   }, []);
 
   useEffect(() => {
@@ -143,7 +159,13 @@ export default function GameCanvas() {
       last = now;
 
       const state = stateRef.current;
+      const deathsBeforeStep = state.deaths;
       step(LEVEL, state, readInput(pressed), dt);
+
+      if (state.deaths > deathsBeforeStep) {
+        setFeedback({ message: "Você bateu em um inimigo. Tente de novo!" });
+      }
+
       draw(ctx, state);
 
       if (state.status === "question") questionRef.current ??= pickQuestion();
@@ -233,6 +255,14 @@ export default function GameCanvas() {
               Jogar novamente
             </button>
           </div>
+        )}
+      </div>
+
+      <div role="status" className="mt-3 min-h-10">
+        {feedback && (
+          <p className="rounded-lg bg-rose-100 px-3 py-2 text-sm font-semibold text-rose-900">
+            {feedback.message}
+          </p>
         )}
       </div>
 
