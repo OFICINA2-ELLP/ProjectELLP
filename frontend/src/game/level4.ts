@@ -1,6 +1,7 @@
 import type { Level } from "./types";
 
 export const level4: Level = {
+  id: "level-4",
   name: "Fase 4",
   width: 800,
   height: 480,

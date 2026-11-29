@@ -1,27 +1,65 @@
-import type { Level } from "./types";
+import type { CoinDef, Level, Point, Rect } from "./types";
+
+const TILE = 20;
+
+// # parede, . piso livre, S início, o moeda.
+export const LEVEL_2_MAP = `
+########################################
+########################################
+########################################
+########################################
+............##..........................
+............##..........................
+.........o..##..........................
+............##..........................
+............##..........................
+............##..........................
+............##..........................
+............##...........##.............
+...S........##...........##.............
+.........................##.............
+.........................##.............
+.........................##.............
+.........................##...o.........
+.........................##.............
+.........................##.............
+.........................##.............
+########################################
+########################################
+########################################
+########################################
+`.trim().split("\n");
+
+const walls: Rect[] = [];
+const coins: CoinDef[] = [];
+let start: Point | undefined;
+
+LEVEL_2_MAP.forEach((row, y) => {
+  for (const wall of row.matchAll(/#+/g)) {
+    walls.push({ x: wall.index * TILE, y: y * TILE, w: wall[0].length * TILE, h: TILE });
+  }
+
+  for (const marker of row.matchAll(/[So]/g)) {
+    const center = { x: (marker.index + 0.5) * TILE, y: (y + 0.5) * TILE };
+    if (marker[0] === "S") start = center;
+    else coins.push({ ...center, radius: 9 });
+  }
+});
+
+if (!start) throw new Error("O mapa da Fase 2 está sem ponto inicial.");
 
 export const level2: Level = {
+  id: "level-2",
   name: "Fase 2",
-  width: 800,
-  height: 480,
+  width: LEVEL_2_MAP[0].length * TILE,
+  height: LEVEL_2_MAP.length * TILE,
   playerSize: 20,
   playerSpeed: 170,
-
-  start: { x: 60, y: 240 },
+  start,
   startZone: { x: 0, y: 80, w: 120, h: 320 },
   goalZone: { x: 680, y: 80, w: 120, h: 320 },
-
-  walls: [
-    { x: 0, y: 0, w: 800, h: 80 },
-    { x: 0, y: 400, w: 800, h: 80 },
-    { x: 250, y: 80, w: 32, h: 170 },
-    { x: 510, y: 230, w: 32, h: 170 },
-  ],
-
-  coins: [
-    { x: 190, y: 135, radius: 9 },
-    { x: 607, y: 335, radius: 9 },
-  ],
+  walls,
+  coins,
 
   enemies: [
     { x: 168, y: 185, radius: 12, vx: 180, minX: 145, maxX: 225 },
