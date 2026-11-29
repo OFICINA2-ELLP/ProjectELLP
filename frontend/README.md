@@ -47,3 +47,23 @@ Na Fase 2, o mapa em ASCII define paredes, início e moedas em células de 20 px
 Em relação à Fase 1, ela tem duas moedas, duas paredes internas que exigem desvios e
 sete inimigos mais rápidos, incluindo trajetos horizontais. As fases 3 e 4
 aumentam o número de moedas para três e quatro e de inimigos para oito e dez.
+
+## Login e sessão
+
+Copie `.env.example` para `.env.local` e ajuste `API_URL` (backend NestJS) e
+`SESSION_COOKIE_NAME` (nome do cookie de sessão emitido pelo backend).
+
+- O navegador só fala com `/api/*`; o `next.config.ts` repassa ao backend (`API_URL`),
+  então o cookie httpOnly fica no domínio do frontend.
+- **Entrar:** o botão da tela `/login` navega para `/api/auth/google`. No retorno do Google,
+  o backend grava o cookie e redireciona para `/jogo`.
+- **Proteção de `/jogo`:** `src/proxy.ts` consulta `GET /me` no backend antes de renderizar.
+  Sem cookie, redireciona para `/login`. Com cookie recusado (401/403), para
+  `/login?motivo=expirada` e limpa o cookie. Se a API não responder, nega o acesso
+  (`/login?motivo=indisponivel`). `/jogo` é servida com `Cache-Control: no-store`.
+- **Sair:** o botão "Sair" chama `POST /api/auth/logout` e volta ao `/login`.
+- As regras de decisão ficam em `src/lib/session.ts`, sem dependência do Next.
+
+Contrato esperado do backend (#14): `GET /auth/google`, `GET /auth/google/callback`
+(grava o cookie e redireciona ao frontend em `/jogo`), `GET /me` (200 logado, 401 caso
+contrário) e `POST /auth/logout` (2xx e remove o cookie).
