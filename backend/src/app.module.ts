@@ -10,6 +10,7 @@ import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { PhasesModule } from './phases/phases.module';
+import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { PhasesModule } from './phases/phases.module';
       validationSchema: envValidationSchema,
       validationOptions: envValidationOptions,
     }),
+    PrismaModule,
     HealthModule,
     AuthModule,
     UsersModule,
