@@ -2,12 +2,7 @@
 
 import { useState } from "react";
 import GameCanvas from "@/components/GameCanvas";
-import { level1 } from "@/game/level1";
-import { level2 } from "@/game/level2";
-import { level3 } from "@/game/level3";
-import { level4 } from "@/game/level4";
-
-const LEVELS = [level1, level2, level3, level4];
+import { LEVELS } from "@/game/levels";
 
 export default function GameProgression() {
   const [levelIndex, setLevelIndex] = useState(0);
@@ -20,7 +15,7 @@ export default function GameProgression() {
     <div className="w-full max-w-[800px]">
       <GameCanvas
         level={level}
-        levelKey={levelIndex}
+        levelKey={level.id}
         onWin={() => setLevelWon(true)}
       />
 
