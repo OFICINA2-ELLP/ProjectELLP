@@ -28,6 +28,7 @@ export interface CoinDef {
 }
 
 export interface Level {
+  id: string;
   name: string;
   width: number;
   height: number;

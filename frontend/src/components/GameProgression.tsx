@@ -2,30 +2,33 @@
 
 import { useState } from "react";
 import GameCanvas from "@/components/GameCanvas";
-import { level1 } from "@/game/level1";
-import { level2 } from "@/game/level2";
+import { LEVELS } from "@/game/levels";
 
 export default function GameProgression() {
-  const [phase, setPhase] = useState<1 | 2>(1);
-  const [firstPhaseWon, setFirstPhaseWon] = useState(false);
+  const [levelIndex, setLevelIndex] = useState(0);
+  const [levelWon, setLevelWon] = useState(false);
+
+  const level = LEVELS[levelIndex];
+  const nextLevel = LEVELS[levelIndex + 1];
 
   return (
     <div className="w-full max-w-[800px]">
       <GameCanvas
-        level={phase === 1 ? level1 : level2}
-        levelKey={phase}
-        onWin={() => {
-          if (phase === 1) setFirstPhaseWon(true);
-        }}
+        level={level}
+        levelKey={level.id}
+        onWin={() => setLevelWon(true)}
       />
 
-      {phase === 1 && firstPhaseWon && (
+      {levelWon && nextLevel && (
         <button
           type="button"
-          onClick={() => setPhase(2)}
+          onClick={() => {
+            setLevelWon(false);
+            setLevelIndex(levelIndex + 1);
+          }}
           className="mx-auto mt-4 block rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800"
         >
-          Ir para a Fase 2
+          Ir para a {nextLevel.name}
         </button>
       )}
     </div>
