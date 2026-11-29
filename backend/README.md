@@ -93,6 +93,27 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 - Website - [https://nestjs.com](https://nestjs.com/)
 - Twitter - [@nestframework](https://twitter.com/nestframework)
 
+## Banco de dados com Prisma (issue #15)
+
+Variáveis em `backend/.env` (copie de `.env.example`; nunca versionar valores reais):
+
+| Variável | Uso |
+| --- | --- |
+| `DATABASE_URL` | conexão usada pela aplicação (pooler do Supabase, porta 6543) |
+| `DIRECT_URL` | conexão usada pelas migrations (porta 5432) |
+
+Comandos:
+
+```bash
+npm run db:generate     # gera o Prisma Client
+npm run db:migrate      # aplica a migration em desenvolvimento
+npm run db:seed         # insere as quatro fases (idempotente)
+```
+
+Contrato de IDs: `level-1`, `level-2`, `level-3` e `level-4`, com `order` de 1 a 4 — idêntico a `frontend/src/game/levels.ts`. O seed usa `upsert`, portanto pode ser executado mais de uma vez.
+
+O `PrismaService` é global (`@Global()`) e abre a conexão na primeira consulta, para que `GET /health` continue funcionando sem banco configurado.
+
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
