@@ -17,6 +17,7 @@ const enemies: EnemyDef[] = Array.from({ length: LANES }, (_, i) => ({
 }));
 
 export const level1: Level = {
+  id: "level-1",
   name: "Fase 1",
   width: 800,
   height: 480,

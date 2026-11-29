@@ -10,14 +10,15 @@ export interface Point {
   y: number;
 }
 
-export interface EnemyDef {
-  x: number;
-  y: number;
+export interface EnemyDef extends Point {
   radius: number;
-  /** Velocidade vertical em px/s (o sinal define a direção inicial). */
-  vy: number;
-  minY: number;
-  maxY: number;
+  // Velocidades em px/s. O sinal indica a direção inicial.
+  vx?: number;
+  vy?: number;
+  minX?: number;
+  maxX?: number;
+  minY?: number;
+  maxY?: number;
 }
 
 export interface CoinDef {
@@ -27,6 +28,7 @@ export interface CoinDef {
 }
 
 export interface Level {
+  id: string;
   name: string;
   width: number;
   height: number;
@@ -50,7 +52,7 @@ export interface Question {
 
 export interface GameState {
   player: Point;
-  enemies: { x: number; y: number; vy: number }[];
+  enemies: { x: number; y: number; vx: number; vy: number }[];
   collected: boolean[];
   deaths: number;
   status: GameStatus;

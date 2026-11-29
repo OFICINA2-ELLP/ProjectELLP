@@ -34,3 +34,16 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Validar as fases
+
+Na pasta `frontend`, execute `npm ci` e `npm run validate:levels`.
+O script reproduz uma partida a 60 Hz para cada fase do catálogo usando a engine do jogo.
+Ele confirma vitória sem colisões e coleta de todas as moedas. Respostas corretas são
+simuladas pelo validador. O fluxo visual continua verificável no navegador.
+
+Os IDs estáveis `level-1` a `level-4` identificam as fases no catálogo.
+Na Fase 2, o mapa em ASCII define paredes, início e moedas em células de 20 px.
+Em relação à Fase 1, ela tem duas moedas, duas paredes internas que exigem desvios e
+sete inimigos mais rápidos, incluindo trajetos horizontais. As fases 3 e 4
+aumentam o número de moedas para três e quatro e de inimigos para oito e dez.
