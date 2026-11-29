@@ -4,9 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { answerQuestion, createState, restart, step } from "@/game/engine";
 import { level1 } from "@/game/level1";
 import { pickQuestion } from "@/game/questions";
-import type { GameState, GameStatus, Input, Question } from "@/game/types";
-
-const LEVEL = level1;
+import type { GameState, GameStatus, Input, Level, Question } from "@/game/types";
 
 const KEY_DIRECTIONS: Record<string, { dx?: -1 | 1; dy?: -1 | 1 }> = {
   ArrowUp: { dy: -1 },
@@ -22,16 +20,18 @@ const KEY_DIRECTIONS: Record<string, { dx?: -1 | 1; dy?: -1 | 1 }> = {
 function readInput(pressed: Set<string>): Input {
   let dx = 0;
   let dy = 0;
+
   pressed.forEach((key) => {
-    const dir = KEY_DIRECTIONS[key];
-    dx += dir?.dx ?? 0;
-    dy += dir?.dy ?? 0;
+    const direction = KEY_DIRECTIONS[key];
+    dx += direction?.dx ?? 0;
+    dy += direction?.dy ?? 0;
   });
+
   return { dx: Math.sign(dx) as Input["dx"], dy: Math.sign(dy) as Input["dy"] };
 }
 
-function draw(ctx: CanvasRenderingContext2D, state: GameState) {
-  const { width, height, startZone, goalZone, walls, coins, playerSize } = LEVEL;
+function draw(ctx: CanvasRenderingContext2D, level: Level, state: GameState) {
+  const { width, height, startZone, goalZone, walls, coins, playerSize } = level;
 
   // Piso xadrez
   const tile = 40;
@@ -49,7 +49,7 @@ function draw(ctx: CanvasRenderingContext2D, state: GameState) {
 
   // Paredes
   ctx.fillStyle = "#1f2540";
-  walls.forEach((w) => ctx.fillRect(w.x, w.y, w.w, w.h));
+  walls.forEach((wall) => ctx.fillRect(wall.x, wall.y, wall.w, wall.h));
 
   // Moedas
   coins.forEach((coin, i) => {
@@ -66,7 +66,7 @@ function draw(ctx: CanvasRenderingContext2D, state: GameState) {
   // Inimigos
   state.enemies.forEach((enemy, i) => {
     ctx.beginPath();
-    ctx.arc(enemy.x, enemy.y, LEVEL.enemies[i].radius, 0, Math.PI * 2);
+    ctx.arc(enemy.x, enemy.y, level.enemies[i].radius, 0, Math.PI * 2);
     ctx.fillStyle = "#2563eb";
     ctx.fill();
     ctx.lineWidth = 3;
@@ -92,14 +92,49 @@ interface Hud {
   question: Question | null;
 }
 
-const INITIAL_HUD: Hud = { deaths: 0, coins: 0, status: "playing", countdown: 0, question: null };
+interface Feedback {
+  kind: "collision" | "wrong-answer";
+  message: string;
+}
 
-export default function GameCanvas() {
+interface GameCanvasProps {
+  level?: Level;
+  /** ID da fase quando houver fases com o mesmo nome. */
+  levelKey?: string | number;
+  onWin?: (result: { level: Level; deaths: number }) => void;
+}
+
+const INITIAL_HUD: Hud = {
+  deaths: 0,
+  coins: 0,
+  status: "playing",
+  countdown: 0,
+  question: null,
+};
+
+export default function GameCanvas({ level = level1, levelKey, onWin }: GameCanvasProps) {
+  return <GameSession key={levelKey ?? level.name} level={level} onWin={onWin} />;
+}
+
+function GameSession({
+  level,
+  onWin,
+}: {
+  level: Level;
+  onWin?: GameCanvasProps["onWin"];
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef<GameState>(createState(LEVEL));
+  const stateRef = useRef<GameState>(createState(level));
   const questionRef = useRef<Question | null>(null);
+  const onWinRef = useRef(onWin);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
-  const [feedback, setFeedback] = useState<{ message: string } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [showPhaseIntro, setShowPhaseIntro] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowPhaseIntro(false), 850);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!feedback) return;
@@ -108,12 +143,16 @@ export default function GameCanvas() {
     return () => window.clearTimeout(timer);
   }, [feedback]);
 
+  useEffect(() => {
+    onWinRef.current = onWin;
+  }, [onWin]);
+
   const handleRestart = useCallback(() => {
-    restart(LEVEL, stateRef.current);
+    restart(level, stateRef.current);
     questionRef.current = null;
     setHud(INITIAL_HUD);
     setFeedback(null);
-  }, []);
+  }, [level]);
 
   const handleAnswer = useCallback((optionIndex: number) => {
     const question = questionRef.current;
@@ -121,13 +160,14 @@ export default function GameCanvas() {
     if (!question || state.status !== "question") return;
 
     const correct = optionIndex === question.correctIndex;
-    answerQuestion(LEVEL, state, correct);
+    answerQuestion(level, state, correct);
     questionRef.current = null;
-
     setFeedback(
-      correct ? null : { message: "Resposta incorreta. Você voltou ao início." },
+      correct
+        ? null
+        : { kind: "wrong-answer", message: "Resposta incorreta. Você voltou ao início." },
     );
-  }, []);
+  }, [level]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -137,16 +177,16 @@ export default function GameCanvas() {
     const pressed = new Set<string>();
     const normalize = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      const key = normalize(e.key);
+    const onKeyDown = (event: KeyboardEvent) => {
+      const key = normalize(event.key);
       if (key in KEY_DIRECTIONS) {
-        e.preventDefault();
+        event.preventDefault();
         pressed.add(key);
       } else if (key === "r") {
         handleRestart();
       }
     };
-    const onKeyUp = (e: KeyboardEvent) => pressed.delete(normalize(e.key));
+    const onKeyUp = (event: KeyboardEvent) => pressed.delete(normalize(event.key));
     const onBlur = () => pressed.clear();
 
     window.addEventListener("keydown", onKeyDown);
@@ -159,31 +199,37 @@ export default function GameCanvas() {
       last = now;
 
       const state = stateRef.current;
+      const wasWon = state.status === "won";
       const deathsBeforeStep = state.deaths;
-      step(LEVEL, state, readInput(pressed), dt);
-
+      step(level, state, readInput(pressed), dt);
       if (state.deaths > deathsBeforeStep) {
-        setFeedback({ message: "Você bateu em um inimigo. Tente de novo!" });
+        setFeedback({ kind: "collision", message: "Você bateu em um inimigo. Tente de novo!" });
       }
-
-      draw(ctx, state);
+      draw(ctx, level, state);
 
       if (state.status === "question") questionRef.current ??= pickQuestion();
 
+      const deaths = state.deaths;
       const coins = state.collected.filter(Boolean).length;
+      const status = state.status;
       const countdown = Math.ceil(state.countdown);
-      const question = state.status === "question" ? questionRef.current : null;
+      const question = status === "question" ? questionRef.current : null;
+
       setHud((prev) =>
-        prev.deaths === state.deaths &&
+        prev.deaths === deaths &&
         prev.coins === coins &&
-        prev.status === state.status &&
+        prev.status === status &&
         prev.countdown === countdown &&
         prev.question === question
           ? prev
-          : { deaths: state.deaths, coins, status: state.status, countdown, question },
+          : { deaths, coins, status, countdown, question },
       );
 
       frame = requestAnimationFrame(loop);
+
+      if (!wasWon && status === "won") {
+        onWinRef.current?.({ level, deaths });
+      }
     });
 
     return () => {
@@ -192,26 +238,40 @@ export default function GameCanvas() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [handleRestart]);
+  }, [handleRestart, level]);
 
   return (
     <div className="w-full max-w-[800px]">
       <div className="mb-3 flex items-center justify-between text-sm font-medium text-slate-700">
-        <span>{LEVEL.name}</span>
-        <span>
-          Moedas: {hud.coins}/{LEVEL.coins.length}
-        </span>
+        <span>{level.name}</span>
+        <span>Moedas: {hud.coins}/{level.coins.length}</span>
         <span>Mortes: {hud.deaths}</span>
       </div>
 
       <div className="relative overflow-hidden rounded-2xl shadow-xl ring-1 ring-slate-300">
         <canvas
           ref={canvasRef}
-          width={LEVEL.width}
-          height={LEVEL.height}
+          width={level.width}
+          height={level.height}
           className="block h-auto w-full"
           aria-label="Mapa do jogo"
         />
+
+        {feedback?.kind === "collision" && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-2xl bg-rose-500/10 ring-4 ring-inset ring-rose-600"
+          />
+        )}
+
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 grid place-items-center bg-slate-900/50 motion-safe:transition-opacity motion-safe:duration-300 ${showPhaseIntro && hud.status === "playing" && !feedback ? "opacity-100" : "opacity-0"}`}
+        >
+          <span className="rounded-lg bg-slate-900 px-4 py-2 text-2xl font-bold text-white">
+            {level.name}
+          </span>
+        </div>
 
         {hud.question && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-900/80 p-4 text-white">
@@ -244,7 +304,7 @@ export default function GameCanvas() {
         )}
 
         {hud.status === "won" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-900/70 text-center text-white">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-900/70 p-4 text-center text-white">
             <h2 className="text-3xl font-bold">Fase concluída!</h2>
             <p className="text-sm">Mortes: {hud.deaths}</p>
             <button
@@ -267,7 +327,7 @@ export default function GameCanvas() {
       </div>
 
       <p className="mt-3 text-center text-xs text-slate-500">
-        Setas ou WASD para mover · Pegue a moeda, responda a pergunta e chegue à zona verde · R reinicia
+        Setas ou WASD para mover · Pegue as moedas, responda às perguntas e chegue à zona verde · R reinicia
       </p>
     </div>
   );
