@@ -92,6 +92,11 @@ interface Hud {
   question: Question | null;
 }
 
+interface Feedback {
+  kind: "collision" | "wrong-answer";
+  message: string;
+}
+
 interface GameCanvasProps {
   level?: Level;
   /** ID da fase quando houver fases com o mesmo nome. */
@@ -123,6 +128,20 @@ function GameSession({
   const questionRef = useRef<Question | null>(null);
   const onWinRef = useRef(onWin);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [showPhaseIntro, setShowPhaseIntro] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowPhaseIntro(false), 850);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!feedback) return;
+
+    const timer = window.setTimeout(() => setFeedback(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   useEffect(() => {
     onWinRef.current = onWin;
@@ -132,14 +151,22 @@ function GameSession({
     restart(level, stateRef.current);
     questionRef.current = null;
     setHud(INITIAL_HUD);
+    setFeedback(null);
   }, [level]);
 
   const handleAnswer = useCallback((optionIndex: number) => {
     const question = questionRef.current;
-    if (!question) return;
+    const state = stateRef.current;
+    if (!question || state.status !== "question") return;
 
-    answerQuestion(level, stateRef.current, optionIndex === question.correctIndex);
+    const correct = optionIndex === question.correctIndex;
+    answerQuestion(level, state, correct);
     questionRef.current = null;
+    setFeedback(
+      correct
+        ? null
+        : { kind: "wrong-answer", message: "Resposta incorreta. Você voltou ao início." },
+    );
   }, [level]);
 
   useEffect(() => {
@@ -173,7 +200,11 @@ function GameSession({
 
       const state = stateRef.current;
       const wasWon = state.status === "won";
+      const deathsBeforeStep = state.deaths;
       step(level, state, readInput(pressed), dt);
+      if (state.deaths > deathsBeforeStep) {
+        setFeedback({ kind: "collision", message: "Você bateu em um inimigo. Tente de novo!" });
+      }
       draw(ctx, level, state);
 
       if (state.status === "question") questionRef.current ??= pickQuestion();
@@ -226,6 +257,22 @@ function GameSession({
           aria-label="Mapa do jogo"
         />
 
+        {feedback?.kind === "collision" && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-2xl bg-rose-500/10 ring-4 ring-inset ring-rose-600"
+          />
+        )}
+
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 grid place-items-center bg-slate-900/50 motion-safe:transition-opacity motion-safe:duration-300 ${showPhaseIntro && hud.status === "playing" && !feedback ? "opacity-100" : "opacity-0"}`}
+        >
+          <span className="rounded-lg bg-slate-900 px-4 py-2 text-2xl font-bold text-white">
+            {level.name}
+          </span>
+        </div>
+
         {hud.question && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-900/80 p-4 text-white">
             <p className="text-xs uppercase tracking-wide text-amber-300">
@@ -268,6 +315,14 @@ function GameSession({
               Jogar novamente
             </button>
           </div>
+        )}
+      </div>
+
+      <div role="status" className="mt-3 min-h-10">
+        {feedback && (
+          <p className="rounded-lg bg-rose-100 px-3 py-2 text-sm font-semibold text-rose-900">
+            {feedback.message}
+          </p>
         )}
       </div>
 
