@@ -9,8 +9,8 @@
 export const LOGIN_PATH = "/login";
 export const GAME_PATH = "/jogo";
 
-/** Nome do cookie de sessão emitido pelo backend. Alinhar com a #14. */
-export const DEFAULT_SESSION_COOKIE = "session";
+/** Nome do cookie de sessão. O backend (#14) fixa este valor e não o lê de variável de ambiente. */
+export const SESSION_COOKIE = "session";
 
 export type LoginReason = "expirada" | "indisponivel";
 

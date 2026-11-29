@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { DEFAULT_SESSION_COOKIE, decideAccess, loginPath, type MeResult } from "@/lib/session";
+import { SESSION_COOKIE, decideAccess, loginPath, type MeResult } from "@/lib/session";
 
 const API_URL = process.env.API_URL ?? "http://localhost:3001";
-const SESSION_COOKIE = process.env.SESSION_COOKIE_NAME ?? DEFAULT_SESSION_COOKIE;
 const API_TIMEOUT_MS = 3000;
 
 /**

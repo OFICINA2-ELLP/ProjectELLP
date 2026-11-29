@@ -50,13 +50,12 @@ aumentam o número de moedas para três e quatro e de inimigos para oito e dez.
 
 ## Login e sessão
 
-Copie `.env.example` para `.env.local` e ajuste `API_URL` (backend NestJS) e
-`SESSION_COOKIE_NAME` (nome do cookie de sessão emitido pelo backend).
+Copie `.env.example` para `.env.local` e ajuste `API_URL` (backend NestJS).
 
 - O navegador só fala com `/api/*`; o `next.config.ts` repassa ao backend (`API_URL`),
-  então o cookie httpOnly fica no domínio do frontend.
+  então os cookies httpOnly ficam no domínio do frontend.
 - **Entrar:** o botão da tela `/login` navega para `/api/auth/google`. No retorno do Google,
-  o backend grava o cookie e redireciona para `/jogo`.
+  o backend grava o cookie `session` e redireciona para `/jogo`.
 - **Proteção de `/jogo`:** `src/proxy.ts` consulta `GET /me` no backend antes de renderizar.
   Sem cookie, redireciona para `/login`. Com cookie recusado (401/403), para
   `/login?motivo=expirada` e limpa o cookie. Se a API não responder, nega o acesso
@@ -64,6 +63,26 @@ Copie `.env.example` para `.env.local` e ajuste `API_URL` (backend NestJS) e
 - **Sair:** o botão "Sair" chama `POST /api/auth/logout` e volta ao `/login`.
 - As regras de decisão ficam em `src/lib/session.ts`, sem dependência do Next.
 
-Contrato esperado do backend (#14): `GET /auth/google`, `GET /auth/google/callback`
-(grava o cookie e redireciona ao frontend em `/jogo`), `GET /me` (200 logado, 401 caso
-contrário) e `POST /auth/logout` (2xx e remove o cookie).
+### URI de callback do Google
+
+O callback do Google precisa **voltar pelo rewrite do Next**, não direto no backend. Assim os
+cookies `oauth-state` e `session` ficam no mesmo domínio do frontend. Cadastre a mesma URL
+no Google Cloud (URIs de redirecionamento autorizadas) e em `GOOGLE_CALLBACK_URL` do backend:
+
+| Ambiente | URI de callback |
+|---|---|
+| Local | `http://localhost:3000/api/auth/google/callback` |
+| Produção | `https://<app>.vercel.app/api/auth/google/callback` |
+
+Se a URI de produção apontar direto para o backend, o cookie `oauth-state` não é enviado
+no retorno e o login responde 401.
+
+### Cookie de sessão
+
+O nome do cookie é fixo: `session`. O backend (#14) usa a constante `session` e não lê
+variável de ambiente, e o frontend usa a mesma constante em `src/lib/session.ts`. Se o nome
+mudar, altere os dois lados juntos.
+
+Contrato do backend (#14): `GET /auth/google`, `GET /auth/google/callback` (grava o cookie
+e redireciona ao frontend em `/jogo`), `GET /me` (200 logado, 401 caso contrário) e
+`POST /auth/logout` (2xx e remove o cookie).
