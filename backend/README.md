@@ -122,6 +122,52 @@ Contrato de IDs: `level-1`, `level-2`, `level-3` e `level-4`, com `order` de 1 a
 
 O `PrismaService` é global (`@Global()`) e abre a conexão na primeira consulta, para que `GET /health` continue funcionando sem banco configurado. A #41 usará o módulo `LevelsModule` e as rotas `/levels` e `/progress`, alinhadas ao model `Level` (sem módulo `phases`).
 
+## Autenticação com Google (issue #14)
+
+| Método | Rota | Resultado |
+| --- | --- | --- |
+| `GET` | `/auth/google` | Gera o `state`, grava o cookie `oauth-state` (httpOnly) e redireciona ao Google. |
+| `GET` | `/auth/google/callback` | Valida o `state`, cria/atualiza o usuário e devolve o JWT no cookie `session` (httpOnly, SameSite=Lax), redirecionando para `FRONTEND_URL/jogo`. |
+| `GET` | `/me` | Retorna `{ id, email, name }`; **401** sem cookie ou com token inválido. |
+| `POST` | `/auth/logout` | Limpa o cookie `session` e responde `200`. |
+
+O frontend da #6 consome exatamente esse contrato (`/api/auth/google`, `/api/auth/logout`, `GET /me` via proxy). O cookie `session` é lido no backend com `cookie-parser`, registrado em `main.ts`.
+
+### Como criar as credenciais do Google
+
+1. Acesse https://console.cloud.google.com/ e crie ou selecione um projeto.
+2. Em **APIs e serviços → Biblioteca**, ative a **Google Identity Services API**.
+3. Em **Credenciais → Criar credenciais → ID do cliente OAuth 2.0**, escolha **Aplicativo Web**.
+4. Em **URIs de redirecionamento autorizadas**, cadastre exatamente:
+
+   ```text
+   http://localhost:3001/auth/google/callback
+   ```
+
+5. Copie o **ID do cliente** e o **Segredo do cliente**.
+6. No local, rode `cp .env.example .env` e preencha **somente no `.env`**:
+
+   ```text
+   GOOGLE_CLIENT_ID=seu-id.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=seu-segredo
+   GOOGLE_CALLBACK_URL=http://localhost:3001/auth/google/callback
+   JWT_SECRET=um-texto-longo-e-aleatorio
+   FRONTEND_URL=http://localhost:3000
+   ```
+
+O `.env.example` fica apenas com placeholders e é o único arquivo versionado; o `.env` real é ignorado pelo `.gitignore`. Sem credenciais, a aplicação sobe normalmente (`/health`, `/me`, logout funcionam), mas `/auth/google` usa placeholders e não conclui o login.
+
+### Versões fixadas
+
+`@nestjs/jwt@11.0.1` e `@nestjs/passport@11.0.5` (em vez das versões 12, ESM) — as versões 12 quebram o Jest/ts-jest com `Must use import to load ES Module` no Node 22, o mesmo problema já encontrado com `@nestjs/config`.
+
+### Validação
+
+- `lint`, `build`, 11 testes unitários e 6 testes e2e passaram.
+- Testes e2e cobrem: `/me` sem cookie → 401, `/me` com JWT válido → 200, callback com `state` inválido → 401, logout limpando o cookie e callback simulado emitindo cookie `httpOnly` e redirecionando para `/jogo`.
+- Smoke test HTTP real: `/health` 200, `/me` 401, `/auth/google` 302 com `oauth-state` httpOnly e `state` na URL, callback inválido 401, logout 200 com `Set-Cookie: session=; ... HttpOnly`.
+- O **login com conta Google real** depende das credenciais locais e ainda precisa ser validado por quem as possui.
+
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
