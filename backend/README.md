@@ -99,20 +99,28 @@ Variáveis em `backend/.env` (copie de `.env.example`; nunca versionar valores r
 
 | Variável | Uso |
 | --- | --- |
-| `DATABASE_URL` | conexão usada pela aplicação (pooler do Supabase, porta 6543) |
-| `DIRECT_URL` | conexão usada pelas migrations (porta 5432) |
+| `DATABASE_URL` | aplicação: pooler **transacional** do Supabase, porta `6543`, com `?pgbouncer=true&connection_limit=1` |
+| `DIRECT_URL` | migrations: pooler em modo **sessão** do Supabase, porta `5432` (IPv4) |
+
+### Configurando o Supabase
+
+1. Crie um projeto gratuito em [supabase.com](https://supabase.com) e guarde a senha do banco.
+2. Em **Project Settings → Database → Connection string**, copie o pooler transacional (6543) para `DATABASE_URL` e o pooler em modo sessão (5432) para `DIRECT_URL`. A conexão direta `db.<ref>.supabase.co:5432` é IPv6 no plano free e pode falhar em redes/CI IPv4.
+3. Copie `.env.example` para `.env` e preencha somente as duas URLs (o `.env` é ignorado pelo Git).
 
 Comandos:
 
 ```bash
 npm run db:generate     # gera o Prisma Client
-npm run db:migrate      # aplica a migration em desenvolvimento
+npm run db:migrate      # desenvolvimento: aplica a migration
+npm run db:deploy       # produção/CI: prisma migrate deploy (não interativo)
 npm run db:seed         # insere as quatro fases (idempotente)
+npm run db:check        # confirma conexão, tabelas e catálogo de fases
 ```
 
 Contrato de IDs: `level-1`, `level-2`, `level-3` e `level-4`, com `order` de 1 a 4 — idêntico a `frontend/src/game/levels.ts`. O seed usa `upsert`, portanto pode ser executado mais de uma vez.
 
-O `PrismaService` é global (`@Global()`) e abre a conexão na primeira consulta, para que `GET /health` continue funcionando sem banco configurado.
+O `PrismaService` é global (`@Global()`) e abre a conexão na primeira consulta, para que `GET /health` continue funcionando sem banco configurado. A #41 usará o módulo `LevelsModule` e as rotas `/levels` e `/progress`, alinhadas ao model `Level` (sem módulo `phases`).
 
 ## License
 

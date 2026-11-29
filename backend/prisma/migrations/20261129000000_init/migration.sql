@@ -25,8 +25,6 @@ CREATE TABLE "Progress" (
     "userId" TEXT NOT NULL,
     "levelId" TEXT NOT NULL,
     "completed" BOOLEAN NOT NULL DEFAULT false,
-    "attempts" INTEGER NOT NULL DEFAULT 0,
-    "completedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
