@@ -43,7 +43,7 @@ describe('ProgressService', () => {
 
   it('retorna somente o progresso do usuário pedido', async () => {
     progressFindMany.mockResolvedValue([
-      { levelId: 'level-1', completed: true, updatedAt },
+      { levelId: 'level-1', completed: true, attempts: 3, updatedAt },
     ]);
 
     const result = await service.getForUser('u1');
@@ -55,12 +55,14 @@ describe('ProgressService', () => {
       {
         levelId: 'level-1',
         completed: true,
+        attempts: 3,
         updatedAt: '2026-11-29T12:00:00.000Z',
       },
     ]);
     expect(result.summary).toEqual({
       completed: 1,
       total: 4,
+      totalAttempts: 3,
       currentLevelId: 'level-2',
     });
   });
@@ -80,12 +82,14 @@ describe('ProgressService', () => {
     progressUpsert.mockResolvedValue({
       levelId: 'level-1',
       completed: true,
+      attempts: 1,
       updatedAt,
     });
 
     await expect(service.completeLevel('u1', 'level-1')).resolves.toEqual({
       levelId: 'level-1',
       completed: true,
+      attempts: 1,
       updatedAt: '2026-11-29T12:00:00.000Z',
       alreadyCompleted: false,
       nextLevelId: 'level-2',
@@ -93,8 +97,39 @@ describe('ProgressService', () => {
     expect(progressUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { userId_levelId: { userId: 'u1', levelId: 'level-1' } },
-        create: { userId: 'u1', levelId: 'level-1', completed: true },
-        update: { completed: true },
+        create: {
+          userId: 'u1',
+          levelId: 'level-1',
+          completed: true,
+          attempts: 1,
+        },
+        update: { completed: true, attempts: { increment: 1 } },
+      }),
+    );
+  });
+
+  it('soma as mortes mais a vitória às tentativas da fase', async () => {
+    assertUnlocked.mockResolvedValue(undefined);
+    progressFindUnique.mockResolvedValue({ completed: true });
+    progressUpsert.mockResolvedValue({
+      levelId: 'level-1',
+      completed: true,
+      attempts: 9,
+      updatedAt,
+    });
+
+    const result = await service.completeLevel('u1', 'level-1', 3);
+
+    expect(result.attempts).toBe(9);
+    expect(progressUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: {
+          userId: 'u1',
+          levelId: 'level-1',
+          completed: true,
+          attempts: 4,
+        },
+        update: { completed: true, attempts: { increment: 4 } },
       }),
     );
   });
@@ -105,6 +140,7 @@ describe('ProgressService', () => {
     progressUpsert.mockResolvedValue({
       levelId: 'level-1',
       completed: true,
+      attempts: 2,
       updatedAt,
     });
 
