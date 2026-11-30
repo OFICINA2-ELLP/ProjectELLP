@@ -1,0 +1,119 @@
+# Estratégia de Testes Automatizados
+
+Atende RNF05 (suítes de teste no front e no back) e RNF09 (CI com linter e testes). Última revisão: 30/11/2026.
+
+## 1. Ferramentas
+
+| Parte | Ferramenta | Onde ficam os testes | Comando |
+|---|---|---|---|
+| Backend: unitário | Jest 30 + `@nestjs/testing` | `backend/src/**/*.spec.ts` | `npm test` |
+| Backend: integração (HTTP) | Jest + Supertest, com Prisma simulado | `backend/test/*.e2e-spec.ts` | `npm run test:e2e` |
+| Frontend: lógica do jogo e regras de sessão | Vitest (ambiente `node`) | `frontend/src/**/*.test.ts` | `npm test` |
+| Frontend: componentes | Vitest + React Testing Library (`jsdom`, ativado por arquivo com `// @vitest-environment jsdom`) | `frontend/src/**/*.test.tsx` | `npm test` |
+| Validação de fases | `scripts/validate-levels.ts` (joga cada fase a 60 Hz com uma solução gravada) | `frontend/scripts/` | `npm run validate:levels` |
+| CI | GitHub Actions, um job por pasta | `.github/workflows/ci.yml` | automático em PR e push |
+
+**Por que essas escolhas:** Jest e Supertest já vêm no NestJS e estavam instalados. O Vitest atende o Next/TypeScript sem configuração de Babel e roda o `engine.ts` (puro, sem DOM) em milissegundos. Os testes de integração não usam banco real: o `PrismaService` é substituído por um dublê em memória, então rodam em qualquer máquina e no CI sem segredos.
+
+## 2. Pirâmide de testes
+
+1. **Unitários (maioria).** Uma regra por teste: o motor do jogo (`step`, `answerQuestion`, `restart`), os services (`LevelsService`, `ProgressService`, `UsersService`, `AuthService`), os guards e os controllers, chamados diretamente.
+2. **Integração.** O app NestJS completo sobe em memória e é chamado por HTTP (`supertest`). Cobre cookie, guards, rotas e códigos de erro como um todo.
+3. **Manual (poucos, fora da automação).** RNF01, RNF02, RNF03 e RNF04 (navegadores, responsividade, latência e contraste), RF04 (botões na tela em toque) e RF08 (painel de moedas e mortes). Seguem o roteiro "Como saber se o ambiente está certo" do README e entram na revisão do PR.
+
+Não há teste ponta a ponta com navegador nesta sprint: o custo de manter o login do Google em automação não compensa para uma equipe de 4 pessoas.
+
+## 3. Métrica de cobertura
+
+- **Métrica:** cobertura de **linhas** e de **ramos (branches)**.
+- **Limiar mínimo:** **70% em cada uma**, aplicado sobre o código com lógica. O CI falha abaixo disso.
+- **Onde está configurado:** `coverageThreshold` no `package.json` do backend e `coverage.thresholds` em `frontend/vitest.config.mts`.
+- **Entra na medição:**
+  - Backend: tudo em `src/`, exceto o que está abaixo.
+  - Frontend: `game/engine.ts`, `game/questions.ts`, `lib/` e `components/SessionNotice.tsx`.
+- **Fica de fora (sem lógica própria ou coberto por outro meio):** `main.ts`, `app.*`, `*.module.ts`, `prisma/` (conexão), dados das fases (`level1..4.ts`, validados por `validate:levels`), `GameCanvas`/`GameProgression` (desenho em Canvas, verificados manualmente) e as páginas do Next.
+- **Valores medidos em 30/11/2026:**
+
+| Parte | Linhas | Ramos | Testes |
+|---|---:|---:|---:|
+| Backend | 97,75% | 78,81% | 48 unitários + 16 de integração |
+| Frontend | 100% | 100% | 42 |
+
+- **Como evoluir:** o limiar só sobe. Quando entrarem `GameCanvas` e a integração com a API no frontend, eles passam a fazer parte da medição.
+
+## 4. Casos de teste iniciais (RF → teste)
+
+Legenda: **Auto** = teste automatizado existente; **Manual** = verificado no roteiro do README; **Pendente** = falta implementar o requisito ou a integração.
+
+| Requisito | O que se verifica | Onde | Situação |
+|---|---|---|---|
+| RF01 | Fases têm início, objetivo e moedas dentro do mapa; IDs únicos `level-<n>` | `frontend/src/game/levels.test.ts` | Auto |
+| RF02 | `createState` e `restart` posicionam no ponto inicial | `engine.test.ts` | Auto |
+| RF03 | Movimento por direção, normalização na diagonal, sem entrada não move | `engine.test.ts` | Auto (o mapeamento das teclas é do `GameCanvas`: Manual) |
+| RF04 | Botões direcionais enviam a direção | `GameCanvas` | Manual |
+| RF05 | Inimigos se movem, invertem nos limites; tocar volta ao início e soma morte | `engine.test.ts` | Auto |
+| RF06 | Tocar a moeda pausa e abre a pergunta; simulação congela | `engine.test.ts` | Auto |
+| RF07 | Acerto: coleta e contagem de 3 s; erro: volta ao início e moeda segue disponível | `engine.test.ts` | Auto |
+| RF08 | Painel mostra moedas e mortes | `GameCanvas` | Manual |
+| RF09 | Não sai do mapa nem atravessa parede; desliza no eixo livre | `engine.test.ts` | Auto |
+| RF10 | Colisão com inimigo atualiza o contador | `engine.test.ts` | Auto |
+| RF11 | Vence só na zona final com todas as moedas | `engine.test.ts` | Auto |
+| RF12 | `restart` zera moedas, mortes e posição | `engine.test.ts` | Auto |
+| RF13 | Login Google: state anti-CSRF, e-mail verificado, cookie `httpOnly`, redirecionamento; `/me` | `auth/*.spec.ts`, `app.e2e-spec.ts`, `lib/session.test.ts` | Auto |
+| RF14 | `PUT /progress/:levelId` grava e é idempotente (upsert por usuário e fase) | `progress.service.spec.ts`, `app.e2e-spec.ts` | Auto (backend); a chamada do frontend ao concluir a fase é Pendente |
+| RF15 | `GET /progress` devolve `currentLevelId` para retomar | `progress.service.spec.ts` | Auto (backend); o frontend retomar a fase é Pendente |
+| RF16 | Catálogo com fases em ordem; as 4 fases do seed | `levels.service.spec.ts`, `levels.test.ts` | Auto |
+| RF17 | Próxima fase só libera após concluir a anterior; `403` em fase bloqueada, `404` em inexistente | `levels.service.spec.ts`, `app.e2e-spec.ts` | Auto |
+| RF18 | `GET /levels` informa `unlocked`, `locked` e `completed` | `levels.controller.spec.ts`, `levels.service.spec.ts` | Auto (backend); seletor de fases no frontend é Pendente |
+| RF19 | `summary` com concluídas, total e fase atual | `progress.service.spec.ts` | Auto (backend); tela de histórico é Pendente |
+| RF20 | `POST /auth/logout` limpa o cookie e responde 200 | `auth.controller.spec.ts`, `app.e2e-spec.ts` | Auto (backend); botão de sair: Manual |
+| RF21 | Banco de perguntas válido; `pickQuestion` sorteia do banco | `levels.test.ts` | Auto |
+| RNF08 | Rotas privadas sem cookie ou com JWT inválido respondem `401` | `jwt-auth.guard.spec.ts`, `app.e2e-spec.ts` | Auto |
+| RNF10 | `/me` devolve só id, e-mail e nome | `me.controller.spec.ts` | Auto |
+
+## 5. Como rodar
+
+```bash
+# Backend
+cd backend
+npm ci
+npx prisma generate     # gera o Prisma Client (não precisa de banco)
+npm run lint
+npm run test:cov        # unitários + cobertura (falha abaixo de 70%)
+npm run test:e2e        # integração HTTP
+
+# Frontend
+cd frontend
+npm ci
+npm run lint
+npm run test:cov        # testes + cobertura (falha abaixo de 70%)
+npm run validate:levels
+```
+
+O relatório de cobertura sai no terminal e em `coverage/lcov-report/index.html` de cada pasta (ignorado pelo git).
+
+## 6. Integração contínua
+
+`.github/workflows/ci.yml` roda em todo PR para `test` ou `main` e em push nessas branches:
+
+| Job | Passos |
+|---|---|
+| Backend | `npm ci` → `prisma generate` → lint → `test:cov` → `test:e2e` → build |
+| Frontend | `npm ci` → lint → `test:cov` → `validate:levels` → build |
+
+Cada job publica o relatório de cobertura como artefato. Conforme a Definição de Pronto do README, o PR só é aprovado com os dois jobs verdes.
+
+## 7. Regras para novos testes
+
+- Todo requisito novo entra com ao menos um teste e uma linha na tabela da seção 4.
+- Todo bug corrigido ganha um teste que falha sem a correção.
+- Os testes não dependem de rede, banco real, relógio ou sorteio: use dublês e valores fixos.
+- Arquivo de teste fica ao lado do código (`nome.spec.ts` no backend e `nome.test.ts(x)` no frontend); testes de integração ficam em `backend/test/`.
+- Branch e commit de testes seguem o `docs/CONTRIBUTING.md` (`test/...` e `test:`).
+
+## 8. Pendências desta estratégia
+
+| Pendência | Dono | Observação |
+|---|---|---|
+| Testar `GameCanvas`, botões direcionais (RF04) e painel (RF08) com React Testing Library | A definir | Exige simular o Canvas; hoje é verificação manual |
+| Testes de integração do frontend com a API (salvar progresso, retomar fase) | A definir | Depende de a integração entre front e back ser implementada |
