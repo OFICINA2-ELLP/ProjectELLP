@@ -19,6 +19,7 @@ jobs:
   backend:
     name: Backend (lint, testes, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
@@ -37,6 +38,12 @@ jobs:
       - run: npm run test:cov
       - run: npm run test:e2e
       - run: npm run build
+      # Mostra linhas, branches, funções e statements na página da execução (aba Summary).
+      - name: Resumo da cobertura da API
+        if: always()
+        run: >
+          node ../.github/scripts/coverage-summary.mjs "Cobertura do backend (API)"
+          coverage/coverage-summary.json src/levels/progress.service.ts src/levels/levels.service.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,6 +54,7 @@ jobs:
   frontend:
     name: Frontend (lint, testes, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -63,6 +71,11 @@ jobs:
       - run: npm run test:cov
       - run: npm run validate:levels
       - run: npm run build
+      - name: Resumo da cobertura do frontend e da engine
+        if: always()
+        run: >
+          node ../.github/scripts/coverage-summary.mjs "Cobertura do frontend (engine do jogo)"
+          coverage/coverage-summary.json src/game/engine.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

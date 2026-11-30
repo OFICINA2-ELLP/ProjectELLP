@@ -103,7 +103,7 @@ O relatório de cobertura sai no terminal e em `coverage/lcov-report/index.html`
 | Backend | `npm ci` → `prisma generate` → lint → `test:cov` → `test:e2e` → build |
 | Frontend | `npm ci` → lint → `test:cov` → `validate:levels` → build |
 
-Cada job publica o relatório de cobertura como artefato. Conforme a Definição de Pronto do README, o PR só é aprovado com os dois jobs verdes.
+Cada job mostra a cobertura (**linhas, branches, funções e statements**) na aba **Summary** da execução, com o total e uma linha em destaque: `engine.ts` no frontend e `progress.service.ts` e `levels.service.ts` no backend (script `.github/scripts/coverage-summary.mjs`). O relatório HTML completo fica como artefato (`backend-coverage` e `frontend-coverage`). O resumo e o artefato são gerados mesmo quando os testes ou o limiar falham. Conforme a Definição de Pronto do README, o PR só é aprovado com os dois jobs verdes.
 
 ## 7. Regras para novos testes
 
