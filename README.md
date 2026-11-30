@@ -111,8 +111,54 @@ Documentação interativa (Swagger/OpenAPI) em `/docs` quando o back-end estiver
 | GET | `/me` | JWT | Dados do usuário logado | RF13 |
 | GET | `/levels` | JWT | Lista as fases com situação (bloqueada, liberada, concluída) | RF16, RF17, RF18 |
 | GET | `/progress` | JWT | Progresso e resumo de desempenho | RF14, RF15, RF19 |
-| PUT | `/progress/:levelId` | JWT | Registra tentativa ou conclusão da fase | RF14, RF17 |
+| PUT | `/progress/:levelId` | JWT | Registra a conclusão da fase (idempotente, sem corpo) | RF14, RF17 |
 | GET | `/health` | Público | Verificação de saúde (usada pelo Railway) | — |
+
+### Catálogo e progresso autenticados (#41)
+
+Todas as rotas abaixo leem o usuário do cookie `session`; não aceitam `userId` no corpo nem na query, garantindo o isolamento entre contas.
+
+`GET /levels` devolve o catálogo na ordem do seed, com `status` em `unlocked` (liberada), `locked` (bloqueada) ou `completed` (concluída). Um usuário novo recebe apenas `level-1` liberado; cada fase seguinte é liberada quando todas as anteriores foram concluídas — na prática, quando a imediatamente anterior foi concluída.
+
+```json
+[
+  { "id": "level-1", "order": 1, "name": "Fase 1", "status": "completed" },
+  { "id": "level-2", "order": 2, "name": "Fase 2", "status": "unlocked" },
+  { "id": "level-3", "order": 3, "name": "Fase 3", "status": "locked" },
+  { "id": "level-4", "order": 4, "name": "Fase 4", "status": "locked" }
+]
+```
+
+`GET /progress` devolve os registros do usuário e um resumo com a fase atual para retomada:
+
+```json
+{
+  "items": [
+    {
+      "levelId": "level-1",
+      "completed": true,
+      "updatedAt": "2026-11-29T12:00:00.000Z"
+    }
+  ],
+  "summary": {
+    "completed": 1,
+    "total": 4,
+    "currentLevelId": "level-2"
+  }
+}
+```
+
+`PUT /progress/:levelId` marca a conclusão usando o par único `(userId, levelId)`, portanto chamadas repetidas não criam registros duplicados. O ID precisa seguir o formato `level-<n>`; fases inexistentes retornam `404` e fases bloqueadas retornam `403`. A resposta inclui `alreadyCompleted` e `nextLevelId` para o frontend evitar reenvio e saber o que liberar.
+
+```json
+{
+  "levelId": "level-1",
+  "completed": true,
+  "updatedAt": "2026-11-29T12:00:00.000Z",
+  "alreadyCompleted": false,
+  "nextLevelId": "level-2"
+}
+```
 
 ### Estrutura do repositório
 

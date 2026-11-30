@@ -13,6 +13,98 @@ import {
   envValidationSchema,
 } from './../src/config/env.validation';
 import { PrismaModule } from './../src/prisma/prisma.module';
+import { PrismaService } from './../src/prisma/prisma.service';
+
+type StoredProgress = {
+  id: string;
+  userId: string;
+  levelId: string;
+  completed: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type ProgressUpsertArgs = {
+  where: { userId_levelId: { userId: string; levelId: string } };
+  create: { userId: string; levelId: string; completed: boolean };
+  update: { completed: boolean };
+};
+
+type ProgressBody = {
+  items: Array<{ levelId: string; completed: boolean; updatedAt: string }>;
+  summary: {
+    completed: number;
+    total: number;
+    currentLevelId: string | null;
+  };
+};
+
+/** Prisma em memória: permite testar as rotas sem depender de um banco. */
+class FakePrismaService {
+  private readonly levels = [
+    { id: 'level-1', order: 1, name: 'Fase 1' },
+    { id: 'level-2', order: 2, name: 'Fase 2' },
+    { id: 'level-3', order: 3, name: 'Fase 3' },
+    { id: 'level-4', order: 4, name: 'Fase 4' },
+  ];
+  private readonly records: StoredProgress[] = [];
+
+  readonly level = {
+    findMany: jest.fn(() => Promise.resolve([...this.levels])),
+  };
+
+  readonly progress = {
+    findMany: jest.fn(({ where }: { where: { userId: string } }) =>
+      Promise.resolve(
+        this.records
+          .filter((record) => record.userId === where.userId)
+          .map(({ levelId, completed, updatedAt }) => ({
+            levelId,
+            completed,
+            updatedAt,
+          })),
+      ),
+    ),
+    findUnique: jest.fn(({ where }: { where: ProgressUpsertArgs['where'] }) =>
+      Promise.resolve(
+        this.records.find(
+          (record) =>
+            record.userId === where.userId_levelId.userId &&
+            record.levelId === where.userId_levelId.levelId,
+        ) ?? null,
+      ),
+    ),
+    upsert: jest.fn(({ where, create, update }: ProgressUpsertArgs) => {
+      const existing = this.records.find(
+        (record) =>
+          record.userId === where.userId_levelId.userId &&
+          record.levelId === where.userId_levelId.levelId,
+      );
+
+      if (existing) {
+        Object.assign(existing, update, { updatedAt: new Date() });
+        return Promise.resolve({
+          levelId: existing.levelId,
+          completed: existing.completed,
+          updatedAt: existing.updatedAt,
+        });
+      }
+
+      const record: StoredProgress = {
+        id: `progress-${this.records.length + 1}`,
+        ...create,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      this.records.push(record);
+      return Promise.resolve({
+        levelId: record.levelId,
+        completed: record.completed,
+        updatedAt: record.updatedAt,
+      });
+    }),
+  };
+}
 
 describe('HealthController (e2e)', () => {
   let app: INestApplication<App>;
@@ -207,5 +299,164 @@ describe('Configuração de produção (e2e, issue #14)', () => {
         ],
       }).compile(),
     ).rejects.toThrow(/JWT_SECRET inválido em produção/);
+  });
+});
+
+describe('Catálogo e progresso autenticados (e2e, issue #41)', () => {
+  let app: INestApplication<App>;
+  let fakePrisma: FakePrismaService;
+  let jwt: JwtService;
+
+  const cookieFor = async (userId: string) =>
+    `session=${await jwt.signAsync({
+      sub: userId,
+      email: `${userId}@example.com`,
+      name: userId,
+    })}`;
+
+  beforeEach(async () => {
+    fakePrisma = new FakePrismaService();
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(fakePrisma)
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    app.use(cookieParser());
+    await app.init();
+    jwt = app.get(JwtService);
+  });
+
+  it('exige sessão JWT nas três rotas', async () => {
+    await request(app.getHttpServer()).get('/levels').expect(401);
+    await request(app.getHttpServer()).get('/progress').expect(401);
+    await request(app.getHttpServer()).put('/progress/level-1').expect(401);
+  });
+
+  it('entrega só a primeira fase liberada para usuário novo', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/levels')
+      .set('Cookie', await cookieFor('u1'))
+      .expect(200);
+    const levels = response.body as Array<{ id: string; status: string }>;
+
+    expect(levels.map((level) => level.status)).toEqual([
+      'unlocked',
+      'locked',
+      'locked',
+      'locked',
+    ]);
+  });
+
+  it('desbloqueia a fase seguinte e persiste a conclusão', async () => {
+    const cookie = await cookieFor('u1');
+    const saved = await request(app.getHttpServer())
+      .put('/progress/level-1')
+      .set('Cookie', cookie)
+      .expect(200);
+
+    expect(saved.body).toEqual(
+      expect.objectContaining({
+        levelId: 'level-1',
+        completed: true,
+        alreadyCompleted: false,
+        nextLevelId: 'level-2',
+      }),
+    );
+
+    const levels = await request(app.getHttpServer())
+      .get('/levels')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(
+      (levels.body as Array<{ status: string }>).map((level) => level.status),
+    ).toEqual(['completed', 'unlocked', 'locked', 'locked']);
+
+    const progress = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect((progress.body as ProgressBody).summary).toEqual({
+      completed: 1,
+      total: 4,
+      currentLevelId: 'level-2',
+    });
+  });
+
+  it('repete a conclusão sem duplicar o registro', async () => {
+    const cookie = await cookieFor('u1');
+    await request(app.getHttpServer())
+      .put('/progress/level-1')
+      .set('Cookie', cookie)
+      .expect(200);
+    const second = await request(app.getHttpServer())
+      .put('/progress/level-1')
+      .set('Cookie', cookie)
+      .expect(200);
+
+    expect(second.body).toEqual(
+      expect.objectContaining({ alreadyCompleted: true }),
+    );
+    const progress = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect((progress.body as ProgressBody).items).toHaveLength(1);
+  });
+
+  it('rejeita fase bloqueada, ID inválido e fase inexistente', async () => {
+    const cookie = await cookieFor('u1');
+
+    await request(app.getHttpServer())
+      .put('/progress/level-2')
+      .set('Cookie', cookie)
+      .expect(403);
+    await request(app.getHttpServer())
+      .put('/progress/nivel-1')
+      .set('Cookie', cookie)
+      .expect(400);
+    await request(app.getHttpServer())
+      .put('/progress/level-99')
+      .set('Cookie', cookie)
+      .expect(404);
+    expect(fakePrisma.progress.upsert).not.toHaveBeenCalled();
+  });
+
+  it('isola o catálogo e o progresso entre usuários', async () => {
+    const cookieA = await cookieFor('u1');
+    const cookieB = await cookieFor('u2');
+    await request(app.getHttpServer())
+      .put('/progress/level-1')
+      .set('Cookie', cookieA)
+      .expect(200);
+
+    const levelsB = await request(app.getHttpServer())
+      .get('/levels')
+      .set('Cookie', cookieB)
+      .expect(200);
+    expect(
+      (levelsB.body as Array<{ status: string }>).map((level) => level.status),
+    ).toEqual(['unlocked', 'locked', 'locked', 'locked']);
+
+    const progressB = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', cookieB)
+      .expect(200);
+    expect(progressB.body as ProgressBody).toEqual({
+      items: [],
+      summary: { completed: 0, total: 4, currentLevelId: 'level-1' },
+    });
+
+    const progressA = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', cookieA)
+      .expect(200);
+    expect((progressA.body as ProgressBody).summary.completed).toBe(1);
+  });
+
+  afterEach(async () => {
+    await app.close();
   });
 });
