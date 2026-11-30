@@ -12,11 +12,13 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "lcov"],
       reportsDirectory: "coverage",
-      // Só o que tem lógica testável: motor do jogo, regras de sessão e componentes de aviso.
+      // Só o que tem lógica testável: motor do jogo, regras de sessão e componentes.
       include: [
         "src/game/engine.ts",
         "src/game/questions.ts",
         "src/lib/**/*.ts",
+        "src/components/GameCanvas.tsx",
+        "src/components/GameProgression.tsx",
         "src/components/SessionNotice.tsx",
       ],
       thresholds: { lines: 70, branches: 70 },
