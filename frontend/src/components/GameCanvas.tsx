@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { answerQuestion, createState, restart, step } from "@/game/engine";
 import { KEY_DIRECTIONS, TOUCH_KEYS, readInput, type TouchDirection } from "@/game/input";
 import { level1 } from "@/game/level1";
@@ -106,6 +106,9 @@ function GameSession({
   // Direções seguradas no direcional de toque; somam com as do teclado em `readInput`.
   const touchRef = useRef<Set<string>>(new Set());
   const firstOptionRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Com o diálogo aberto, teclado e "R" não podem mexer no jogo por baixo.
+  const dialogOpenRef = useRef(false);
   const questionRef = useRef<Question | null>(null);
   const onWinRef = useRef(onWin);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
@@ -130,8 +133,25 @@ function GameSession({
 
   const hasQuestion = hud.question !== null;
   useEffect(() => {
+    dialogOpenRef.current = hasQuestion;
     if (hasQuestion) firstOptionRef.current?.focus();
   }, [hasQuestion]);
+
+  // Mantém o Tab dentro do diálogo enquanto ele estiver aberto.
+  const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab") return;
+    const focusable = dialogRef.current?.querySelectorAll<HTMLButtonElement>("button");
+    if (!focusable?.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const handleRestart = useCallback(() => {
     restart(level, stateRef.current);
@@ -170,6 +190,8 @@ function GameSession({
     const normalize = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // Diálogo aberto: deixa o foco/rolagem do modal funcionar e não reinicia o jogo.
+      if (dialogOpenRef.current) return;
       const key = normalize(event.key);
       if (key in KEY_DIRECTIONS) {
         event.preventDefault();
@@ -319,9 +341,11 @@ function GameSession({
       {hud.question && (
         // Tela cheia e rolável: em celular o mapa é pequeno demais para pergunta + 4 respostas.
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="pergunta-titulo"
+          onKeyDown={onDialogKeyDown}
           className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/85 text-white"
         >
           <div className="flex min-h-full flex-col items-center justify-center gap-4 p-4">
