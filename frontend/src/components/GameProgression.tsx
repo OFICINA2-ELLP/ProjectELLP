@@ -1,34 +1,214 @@
 "use client";
 
-import { useState } from "react";
-import GameCanvas from "@/components/GameCanvas";
-import { LEVELS } from "@/game/levels";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LEVELS } from "../game/levels";
+import type { Level } from "../game/types";
+import { redirectToLogin } from "../lib/navigation";
+import {
+  UnauthorizedError,
+  fetchLevelProgress,
+  saveCompletion,
+  type LevelProgress,
+  type LevelStatus,
+} from "../lib/progress-api";
+import GameCanvas from "./GameCanvas";
+import LevelSelect from "./LevelSelect";
+
+type Statuses = Record<string, LevelStatus>;
+type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; statuses: Statuses };
+type Save = "idle" | "saving" | "saved" | "error";
+
+const toStatuses = (rows: LevelProgress[]): Statuses =>
+  Object.fromEntries(rows.map((row) => [row.id, row.status]));
+
+/** Fase que o servidor não listou fica bloqueada. */
+const statusOf = (statuses: Statuses, level: Level): LevelStatus => statuses[level.id] ?? "locked";
+
+const buttonClass =
+  "rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700";
+
+function SaveStatus({
+  save,
+  showSaved,
+  onRetry,
+}: {
+  save: Save;
+  showSaved: boolean;
+  onRetry: () => void;
+}) {
+  if (save === "saving") {
+    return (
+      <p role="status" className="mt-4 text-center text-sm text-slate-700">
+        Salvando seu progresso…
+      </p>
+    );
+  }
+  if (save === "error") {
+    return (
+      <div
+        role="alert"
+        className="mt-4 flex flex-col items-center gap-2 rounded-lg bg-rose-100 px-3 py-3 text-center text-sm text-rose-900"
+      >
+        <p className="font-semibold">
+          Não foi possível salvar seu progresso. A próxima fase continua bloqueada até o
+          salvamento.
+        </p>
+        <button type="button" onClick={onRetry} className={buttonClass}>
+          Tentar novamente
+        </button>
+      </div>
+    );
+  }
+  if (save === "saved" && showSaved) {
+    return (
+      <p role="status" className="mt-4 text-center text-sm font-medium text-emerald-800">
+        Progresso salvo.
+      </p>
+    );
+  }
+  return null;
+}
 
 export default function GameProgression() {
-  const [levelIndex, setLevelIndex] = useState(0);
-  const [levelWon, setLevelWon] = useState(false);
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [playing, setPlaying] = useState<Level | null>(null);
+  const [won, setWon] = useState<Level | null>(null);
+  const [save, setSave] = useState<Save>("idle");
+  // Vitória que o servidor ainda não confirmou (para "Tentar novamente").
+  const pendingWin = useRef<Level | null>(null);
+  // Só a gravação mais recente atualiza a tela.
+  const latestSave = useRef(0);
 
-  const level = LEVELS[levelIndex];
-  const nextLevel = LEVELS[levelIndex + 1];
+  // Muda a cada "Tentar novamente" da carga inicial, para refazer a leitura.
+  const [loadAttempt, setLoadAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLevelProgress()
+      .then((rows) => {
+        if (!cancelled) setLoad({ kind: "ready", statuses: toStatuses(rows) });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof UnauthorizedError) redirectToLogin();
+        else setLoad({ kind: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadAttempt]);
+
+  /** Envia a conclusão e só então relê as fases: quem libera a próxima é o servidor. */
+  const persist = useCallback(async (level: Level) => {
+    const mine = ++latestSave.current;
+    pendingWin.current = level;
+    setSave("saving");
+    try {
+      await saveCompletion(level.id);
+      const rows = await fetchLevelProgress();
+      if (mine !== latestSave.current) return;
+      setLoad({ kind: "ready", statuses: toStatuses(rows) });
+      pendingWin.current = null;
+      setSave("saved");
+    } catch (error) {
+      if (error instanceof UnauthorizedError) redirectToLogin();
+      else if (mine === latestSave.current) setSave("error");
+    }
+  }, []);
+
+  // Chamado uma vez por vitória pelo GameCanvas.
+  const handleWin = useCallback(
+    ({ level }: { level: Level }) => {
+      setWon(level);
+      void persist(level);
+    },
+    [persist],
+  );
+
+  const retrySave = useCallback(() => {
+    if (pendingWin.current) void persist(pendingWin.current);
+  }, [persist]);
+
+  const retryLoad = () => {
+    setLoad({ kind: "loading" });
+    setLoadAttempt((attempt) => attempt + 1);
+  };
+
+  const startLevel = (level: Level) => {
+    setPlaying(level);
+    setWon(null);
+    setSave((current) => (current === "saved" ? "idle" : current));
+  };
+
+  const leaveLevel = () => {
+    setPlaying(null);
+    setWon(null);
+    setSave((current) => (current === "saved" ? "idle" : current));
+  };
+
+  if (load.kind === "loading") {
+    return (
+      <p role="status" className="text-center text-slate-700">
+        Carregando suas fases…
+      </p>
+    );
+  }
+
+  if (load.kind === "error") {
+    return (
+      <div role="alert" className="flex flex-col items-center gap-3 text-center text-slate-800">
+        <p className="font-semibold">Não foi possível carregar suas fases.</p>
+        <button type="button" onClick={retryLoad} className={buttonClass}>
+          Tentar novamente
+        </button>
+      </div>
+    );
+  }
+
+  const { statuses } = load;
+
+  if (!playing) {
+    const items = LEVELS.map((level, index) => ({
+      level,
+      status: statusOf(statuses, level),
+      previousName: index > 0 ? LEVELS[index - 1].name : undefined,
+    }));
+    const continueId = items.find((item) => item.status === "unlocked")?.level.id ?? null;
+
+    return (
+      <div className="w-full max-w-[800px]">
+        <LevelSelect items={items} continueId={continueId} onSelect={startLevel} />
+        <SaveStatus save={save} showSaved={false} onRetry={retrySave} />
+      </div>
+    );
+  }
+
+  const wonIndex = won ? LEVELS.findIndex((level) => level.id === won.id) : -1;
+  const next: Level | undefined = wonIndex >= 0 ? LEVELS[wonIndex + 1] : undefined;
+  // A próxima fase só aparece depois que o servidor confirmou o salvamento e a liberou.
+  const canGoNext = save === "saved" && next !== undefined && statusOf(statuses, next) !== "locked";
 
   return (
     <div className="w-full max-w-[800px]">
-      <GameCanvas
-        level={level}
-        levelKey={level.id}
-        onWin={() => setLevelWon(true)}
-      />
+      <button
+        type="button"
+        onClick={leaveLevel}
+        className="mb-3 text-sm font-medium text-indigo-700 hover:underline"
+      >
+        ← Voltar às fases
+      </button>
 
-      {levelWon && nextLevel && (
+      <GameCanvas level={playing} levelKey={playing.id} onWin={handleWin} />
+
+      <SaveStatus save={save} showSaved={won !== null} onRetry={retrySave} />
+
+      {canGoNext && next && (
         <button
           type="button"
-          onClick={() => {
-            setLevelWon(false);
-            setLevelIndex(levelIndex + 1);
-          }}
-          className="mx-auto mt-4 block rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800"
+          onClick={() => startLevel(next)}
+          className={`mx-auto mt-4 block ${buttonClass}`}
         >
-          Ir para a {nextLevel.name}
+          Ir para a {next.name}
         </button>
       )}
     </div>
