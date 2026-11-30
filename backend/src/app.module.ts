@@ -9,7 +9,7 @@ import { AppService } from './app.service';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
-import { PhasesModule } from './phases/phases.module';
+import { LevelsModule } from './levels/levels.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -23,7 +23,7 @@ import { PrismaModule } from './prisma/prisma.module';
     HealthModule,
     AuthModule,
     UsersModule,
-    PhasesModule,
+    LevelsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
