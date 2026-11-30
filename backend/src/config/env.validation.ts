@@ -52,15 +52,49 @@ export const envValidationSchema = Joi.object({
 
   GOOGLE_CLIENT_ID: Joi.when('NODE_ENV', {
     is: 'production',
-    then: Joi.string().invalid('missing-google-client-id').required(),
+    then: Joi.string()
+      .pattern(/^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/)
+      .invalid('missing-google-client-id', '<id>.apps.googleusercontent.com')
+      .required()
+      .messages({
+        'string.pattern.base':
+          'GOOGLE_CLIENT_ID deve ser um ID de cliente OAuth real em produção',
+        'any.invalid': 'GOOGLE_CLIENT_ID não pode usar placeholder em produção',
+        'any.required': 'GOOGLE_CLIENT_ID é obrigatório em produção',
+      }),
     otherwise: Joi.string().optional(),
   }),
   GOOGLE_CLIENT_SECRET: Joi.when('NODE_ENV', {
     is: 'production',
-    then: Joi.string().invalid('missing-google-client-secret').required(),
+    then: Joi.string()
+      .min(16)
+      .pattern(/^[A-Za-z0-9_-]+$/)
+      .invalid('missing-google-client-secret', '<segredo>')
+      .required()
+      .messages({
+        'string.min': 'GOOGLE_CLIENT_SECRET inválido em produção (muito curto)',
+        'string.pattern.base':
+          'GOOGLE_CLIENT_SECRET deve ser um segredo real em produção',
+        'any.invalid':
+          'GOOGLE_CLIENT_SECRET não pode usar placeholder em produção',
+        'any.required': 'GOOGLE_CLIENT_SECRET é obrigatório em produção',
+      }),
     otherwise: Joi.string().optional(),
   }),
-  GOOGLE_CALLBACK_URL: requiredInProduction(Joi.string().uri()),
+  GOOGLE_CALLBACK_URL: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .uri({ scheme: ['https'] })
+      .pattern(/\/api\/auth\/google\/callback$/)
+      .required()
+      .messages({
+        'string.uri': 'GOOGLE_CALLBACK_URL deve ser HTTPS em produção',
+        'string.pattern.base':
+          'GOOGLE_CALLBACK_URL deve terminar em /api/auth/google/callback',
+        'any.required': 'GOOGLE_CALLBACK_URL é obrigatório em produção',
+      }),
+    otherwise: Joi.string().uri().optional(),
+  }),
   FRONTEND_URL: requiredInProduction(Joi.string().uri()),
 }).unknown(true);
 

@@ -9,6 +9,7 @@ import { GoogleAuthGuard } from './google-auth.guard';
 import { GoogleStrategy } from './google.strategy';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { MeController } from './me.controller';
+import { OAuthDeniedFilter } from './oauth-denied.filter';
 import { OAuthStateStore } from './oauth-state.store';
 
 @Module({
@@ -18,14 +19,33 @@ import { OAuthStateStore } from './oauth-state.store';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        // Valor de desenvolvimento apenas: em produção, JWT_SECRET é obrigatório.
-        secret: config.get<string>('JWT_SECRET') ?? 'dev-only-change-me',
-        signOptions: {
-          expiresIn: (config.get<string>('JWT_EXPIRES_IN') ??
-            '1d') as JwtSignOptions['expiresIn'],
-        },
-      }),
+      useFactory: (config: ConfigService) => {
+        const secret = config.get<string>('JWT_SECRET') ?? 'dev-only-change-me';
+
+        // O ConfigModule já valida o env no boot; esta checagem explicita que
+        // o fallback existe apenas para desenvolvimento/teste.
+        if (
+          config.get<string>('NODE_ENV') === 'production' &&
+          (!secret ||
+            secret.length < 32 ||
+            [
+              'dev-only-change-me',
+              'troque-por-um-texto-longo-e-aleatorio',
+            ].includes(secret))
+        ) {
+          throw new Error(
+            'JWT_SECRET inválido em produção: use um segredo aleatório com pelo menos 32 caracteres',
+          );
+        }
+
+        return {
+          secret,
+          signOptions: {
+            expiresIn: (config.get<string>('JWT_EXPIRES_IN') ??
+              '1d') as JwtSignOptions['expiresIn'],
+          },
+        };
+      },
     }),
   ],
   controllers: [AuthController, MeController],
@@ -33,6 +53,7 @@ import { OAuthStateStore } from './oauth-state.store';
     AuthService,
     GoogleStrategy,
     OAuthStateStore,
+    OAuthDeniedFilter,
     JwtAuthGuard,
     GoogleAuthGuard,
   ],

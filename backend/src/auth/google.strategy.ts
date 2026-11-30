@@ -22,7 +22,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
         'missing-google-client-secret',
       callbackURL:
         config.get<string>('GOOGLE_CALLBACK_URL') ??
-        'http://localhost:3001/auth/google/callback',
+        'http://localhost:3000/api/auth/google/callback',
       scope: ['email', 'profile'],
       state: true,
       store,
@@ -34,15 +34,18 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     _refreshToken: string,
     profile: Profile,
   ) {
-    const email = profile.emails?.[0]?.value;
-    if (!email) {
+    const primaryEmail = profile.emails?.find((entry) => entry.value);
+    if (!primaryEmail) {
+      throw new UnauthorizedException('Conta Google sem e-mail informado');
+    }
+    if (primaryEmail.verified === false) {
       throw new UnauthorizedException('Conta Google sem e-mail verificado');
     }
 
     return this.users.upsertFromGoogle({
       googleId: profile.id,
-      email,
-      name: profile.displayName || email,
+      email: primaryEmail.value,
+      name: profile.displayName || primaryEmail.value,
     });
   }
 }

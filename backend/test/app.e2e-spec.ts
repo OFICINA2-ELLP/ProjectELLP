@@ -1,11 +1,18 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ExecutionContext, INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { AuthModule } from './../src/auth/auth.module';
 import { GoogleAuthGuard } from './../src/auth/google-auth.guard';
+import {
+  envValidationOptions,
+  envValidationSchema,
+} from './../src/config/env.validation';
+import { PrismaModule } from './../src/prisma/prisma.module';
 
 describe('HealthController (e2e)', () => {
   let app: INestApplication<App>;
@@ -74,6 +81,13 @@ describe('Autenticação (e2e, issue #14)', () => {
       .expect(401);
   });
 
+  it('callback cancelado pelo Google redireciona para /login', () => {
+    return request(app.getHttpServer())
+      .get('/auth/google/callback?error=access_denied')
+      .expect(302)
+      .expect('Location', 'http://localhost:3000/login');
+  });
+
   it('logout limpa o cookie de sessão', async () => {
     const response = await request(app.getHttpServer())
       .post('/auth/logout')
@@ -128,5 +142,70 @@ describe('Callback do Google (e2e, guard simulado)', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+});
+
+describe('Configuração de produção (e2e, issue #14)', () => {
+  const originalEnv = { ...process.env };
+  const productionEnv = {
+    NODE_ENV: 'production',
+    DATABASE_URL:
+      'postgresql://postgres.ref:senha@host.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1',
+    DIRECT_URL:
+      'postgresql://postgres.ref:senha@host.pooler.supabase.com:5432/postgres',
+    JWT_SECRET: 'uma-chave-longa-e-aleatoria-com-mais-de-32-caracteres',
+    GOOGLE_CLIENT_ID: 'real-client.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'real-client-secret',
+    GOOGLE_CALLBACK_URL: 'https://app.vercel.app/api/auth/google/callback',
+    FRONTEND_URL: 'https://app.vercel.app',
+  };
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  // ConfigModule.forRoot valida no momento em que é chamado, por isso o teste
+  // recria o módulo depois de ajustar o ambiente (o AppModule é importado
+  // no topo do arquivo, quando NODE_ENV ainda é "test").
+  const compileConfig = () =>
+    Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          validationSchema: envValidationSchema,
+          validationOptions: envValidationOptions,
+        }),
+      ],
+    }).compile();
+
+  it('não inicia em produção sem JWT_SECRET', async () => {
+    Object.assign(process.env, productionEnv);
+    delete process.env.JWT_SECRET;
+
+    await expect(compileConfig()).rejects.toThrow(/JWT_SECRET/);
+  });
+
+  it('não inicia em produção com placeholder do Google', async () => {
+    Object.assign(process.env, productionEnv, {
+      GOOGLE_CLIENT_ID: 'missing-google-client-id',
+    });
+
+    await expect(compileConfig()).rejects.toThrow(/GOOGLE_CLIENT_ID/);
+  });
+
+  it('não usa o fallback de JWT_SECRET em produção', async () => {
+    Object.assign(process.env, productionEnv, {
+      JWT_SECRET: 'dev-only-change-me',
+    });
+
+    await expect(
+      Test.createTestingModule({
+        imports: [
+          ConfigModule.forRoot({ isGlobal: true }),
+          PrismaModule,
+          AuthModule,
+        ],
+      }).compile(),
+    ).rejects.toThrow(/JWT_SECRET inválido em produção/);
   });
 });

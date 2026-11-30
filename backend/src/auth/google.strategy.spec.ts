@@ -50,4 +50,17 @@ describe('GoogleStrategy.validate', () => {
     );
     expect(upsertFromGoogle).not.toHaveBeenCalled();
   });
+
+  it('rejeita e-mail não verificado pelo Google', async () => {
+    const profile = {
+      id: 'google-3',
+      displayName: 'Não verificado',
+      emails: [{ value: 'nao@example.com', verified: false }],
+    } as Profile;
+
+    await expect(strategy.validate('', '', profile)).rejects.toThrow(
+      /sem e-mail verificado/,
+    );
+    expect(upsertFromGoogle).not.toHaveBeenCalled();
+  });
 });

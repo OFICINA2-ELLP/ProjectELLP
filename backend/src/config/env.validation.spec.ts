@@ -66,12 +66,40 @@ describe('validação das variáveis de ambiente', () => {
   });
 
   it('rejeita placeholders do Google em produção', () => {
-    const { error } = validate({
+    const missingId = validate({
       ...validProductionEnv,
       GOOGLE_CLIENT_ID: 'missing-google-client-id',
     });
+    const exampleId = validate({
+      ...validProductionEnv,
+      GOOGLE_CLIENT_ID: '<id>.apps.googleusercontent.com',
+    });
+    const exampleSecret = validate({
+      ...validProductionEnv,
+      GOOGLE_CLIENT_SECRET: '<segredo>',
+    });
 
-    expect(error?.message).toContain('GOOGLE_CLIENT_ID');
+    expect(missingId.error?.message).toContain('GOOGLE_CLIENT_ID');
+    expect(exampleId.error?.message).toContain('GOOGLE_CLIENT_ID');
+    expect(exampleSecret.error?.message).toContain('GOOGLE_CLIENT_SECRET');
+  });
+
+  it('rejeita callback HTTP em produção', () => {
+    const { error } = validate({
+      ...validProductionEnv,
+      GOOGLE_CALLBACK_URL: 'http://localhost:3001/auth/google/callback',
+    });
+
+    expect(error?.message).toContain('GOOGLE_CALLBACK_URL');
+  });
+
+  it('rejeita JWT_SECRET vazio em produção', () => {
+    const { error } = validate({
+      ...validProductionEnv,
+      JWT_SECRET: '',
+    });
+
+    expect(error?.message).toContain('JWT_SECRET');
   });
 
   it('rejeita URL de banco que não seja Postgres', () => {
