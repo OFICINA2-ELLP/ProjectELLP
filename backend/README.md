@@ -141,7 +141,7 @@ O frontend da #6 consome exatamente esse contrato (`/api/auth/google`, `/api/aut
 4. Em **URIs de redirecionamento autorizadas**, cadastre exatamente:
 
    ```text
-   http://localhost:3001/auth/google/callback
+   http://localhost:3000/api/auth/google/callback
    ```
 
 5. Copie o **ID do cliente** e o **Segredo do cliente**.
@@ -150,12 +150,14 @@ O frontend da #6 consome exatamente esse contrato (`/api/auth/google`, `/api/aut
    ```text
    GOOGLE_CLIENT_ID=seu-id.apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=seu-segredo
-   GOOGLE_CALLBACK_URL=http://localhost:3001/auth/google/callback
+   GOOGLE_CALLBACK_URL=http://localhost:3000/api/auth/google/callback
    JWT_SECRET=um-texto-longo-e-aleatorio
    FRONTEND_URL=http://localhost:3000
    ```
 
-O `.env.example` fica apenas com placeholders e é o único arquivo versionado; o `.env` real é ignorado pelo `.gitignore`. Sem credenciais, a aplicação sobe normalmente (`/health`, `/me`, logout funcionam), mas `/auth/google` usa placeholders e não conclui o login.
+Em produção, cadastre também `https://<app>.vercel.app/api/auth/google/callback` (o callback volta pelo rewrite do Next.js). O `.env.example` fica apenas com placeholders e é o único arquivo versionado; o `.env` real é ignorado pelo `.gitignore`. Em desenvolvimento/teste a aplicação sobe sem credenciais (`/health`, `/me` e logout funcionam) e `/auth/google` usa placeholders; em produção o boot falha com mensagem clara se `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ou `GOOGLE_CALLBACK_URL` estiverem ausentes/placeholder.
+
+O cancelamento do consentimento no Google (`?error=access_denied`) redireciona para `/login`, e um e-mail não verificado é recusado. Se outro usuário já tiver o mesmo e-mail com um `googleId` diferente, o login é recusado com `409` em vez de sobrescrever a conta.
 
 ### Versões fixadas
 
@@ -163,8 +165,8 @@ O `.env.example` fica apenas com placeholders e é o único arquivo versionado; 
 
 ### Validação
 
-- `lint`, `build`, 11 testes unitários e 6 testes e2e passaram.
-- Testes e2e cobrem: `/me` sem cookie → 401, `/me` com JWT válido → 200, callback com `state` inválido → 401, logout limpando o cookie e callback simulado emitindo cookie `httpOnly` e redirecionando para `/jogo`.
+- `lint`, `build`, 23 testes unitários (7 suítes) e 10 testes e2e passaram.
+- Testes e2e cobrem: `/me` sem cookie → 401, `/me` com JWT válido → 200, callback com `state` inválido → 401, cancelamento → 302 `/login`, logout limpando o cookie, callback simulado emitindo cookie `httpOnly` e redirecionando para `/jogo`, e boot em produção com `JWT_SECRET`/credenciais Google inválidos.
 - Smoke test HTTP real: `/health` 200, `/me` 401, `/auth/google` 302 com `oauth-state` httpOnly e `state` na URL, callback inválido 401, logout 200 com `Set-Cookie: session=; ... HttpOnly`.
 - O **login com conta Google real** depende das credenciais locais e ainda precisa ser validado por quem as possui.
 

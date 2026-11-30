@@ -107,7 +107,7 @@ Documentação interativa (Swagger/OpenAPI) em `/docs` quando o back-end estiver
 |:---:|---|:---:|---|---|
 | GET | `/auth/google` | Público | Inicia o login com Google | RF13 |
 | GET | `/auth/google/callback` | Público | Recebe o retorno do Google e emite o JWT | RF13, RNF08 |
-| POST | `/auth/logout` | JWT | Encerra a sessão (limpa o cookie) | RF20 |
+| POST | `/auth/logout` | Público | Encerra a sessão (limpa o cookie) | RF20 |
 | GET | `/me` | JWT | Dados do usuário logado | RF13 |
 | GET | `/levels` | JWT | Lista as fases com situação (bloqueada, liberada, concluída) | RF16, RF17, RF18 |
 | GET | `/progress` | JWT | Progresso e resumo de desempenho | RF14, RF15, RF19 |
@@ -148,7 +148,7 @@ ProjectELLP/
 
 ## Configuração de Ambiente
 
-> **Situação atual:** apenas o `frontend/` existe no repositório. Os passos do `backend/` descrevem a estrutura prevista para a Sprint 2 e serão revistos quando a pasta for criada.
+> **Situação atual:** o repositório contém `frontend/` (Sprint 1) e `backend/` (Sprint 2). As credenciais reais ficam apenas nos arquivos `.env` locais.
 
 ### Pré-requisitos
 
@@ -187,13 +187,13 @@ cp frontend/.env.example frontend/.env.local
 | Variável | Exemplo | Descrição |
 |---|---|---|
 | `PORT` | `3001` | Porta da API |
-| `DATABASE_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:6543/postgres?pgbouncer=true` | Conexão usada pela aplicação (pooler do Supabase) |
-| `DIRECT_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:5432/postgres` | Conexão direta, usada nas migrations |
+| `DATABASE_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1` | Aplicação: pooler transacional do Supabase |
+| `DIRECT_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:5432/postgres` | Migrations: pooler em modo sessão do Supabase (IPv4) |
 | `JWT_SECRET` | texto longo e aleatório | Assinatura do token. Nunca reutilizar entre ambientes |
 | `JWT_EXPIRES_IN` | `1d` | Validade do token |
 | `GOOGLE_CLIENT_ID` | `<id>.apps.googleusercontent.com` | Credencial OAuth |
 | `GOOGLE_CLIENT_SECRET` | `<segredo>` | Credencial OAuth |
-| `GOOGLE_CALLBACK_URL` | `http://localhost:3001/auth/google/callback` | Deve ser idêntica à cadastrada no Google |
+| `GOOGLE_CALLBACK_URL` | `http://localhost:3000/api/auth/google/callback` | Deve ser idêntica à cadastrada no Google; em produção, `https://<app>.vercel.app/api/auth/google/callback` |
 | `FRONTEND_URL` | `http://localhost:3000` | Para onde o back redireciona após o login |
 
 **`frontend/.env.local`**
@@ -202,7 +202,7 @@ cp frontend/.env.example frontend/.env.local
 |---|---|---|
 | `API_URL` | `http://localhost:3001` | Destino do proxy `/api/*` (usado só no servidor do Next.js) |
 
-> **Atenção:** o `.gitignore` do front-end ignora `.env*`, o que também esconde o `.env.example`. Acrescente a linha `!.env.example` ao `.gitignore` de cada pasta para ele ser versionado. Os arquivos `.env` e `.env.local` com segredos **nunca** devem ir para o GitHub.
+> **Atenção:** o `.gitignore` do front-end ignora `.env*`, mas mantém a exceção `!.env.example` para o modelo ser versionado. Os arquivos `.env` e `.env.local` com segredos **nunca** devem ir para o GitHub.
 
 ### 3. Credenciais do Google (Sprint 2)
 
@@ -210,13 +210,13 @@ cp frontend/.env.example frontend/.env.local
 2. Em **APIs e serviços > Tela de permissão OAuth**, escolha o tipo **Externo**, preencha o nome do app e adicione os escopos `email` e `profile`.
 3. Enquanto o app estiver em modo de teste, **só os e-mails cadastrados como usuários de teste conseguem entrar**. Cadastre os e-mails da equipe e do professor, ou publique o app.
 4. Em **Credenciais > Criar credenciais > ID do cliente OAuth**, escolha **Aplicativo da Web**.
-5. Em **URIs de redirecionamento autorizados**, adicione `http://localhost:3001/auth/google/callback` e, depois do deploy, a URL de produção equivalente.
+5. Em **URIs de redirecionamento autorizados**, adicione `http://localhost:3000/api/auth/google/callback` e, depois do deploy, `https://<app>.vercel.app/api/auth/google/callback`. O retorno sempre passa pelo rewrite `/api/*` do Next.js.
 6. Copie o ID e o segredo para `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`.
 
 ### 4. Banco de dados no Supabase (Sprint 2)
 
 1. Crie um projeto em [supabase.com](https://supabase.com) e guarde a senha do banco.
-2. Em **Project Settings > Database > Connection string**, copie a conexão do pooler (porta 6543) para `DATABASE_URL`, com `?pgbouncer=true` no final, e a conexão direta (porta 5432) para `DIRECT_URL`.
+2. Em **Project Settings > Database > Connection string**, copie o pooler transacional (porta 6543) para `DATABASE_URL`, com `?pgbouncer=true&connection_limit=1`, e o **pooler em modo sessão** (porta 5432) para `DIRECT_URL`. Não use a conexão direta `db.<ref>.supabase.co`: ela é IPv6 no plano gratuito e falha em redes/CI IPv4.
 3. Com o `backend/` criado, aplique o schema:
 
 ```bash
