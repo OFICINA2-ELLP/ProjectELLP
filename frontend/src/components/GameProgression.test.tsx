@@ -197,6 +197,19 @@ describe("GameProgression", () => {
     expect(screen.queryByRole("button", { name: /Ir para a/ })).toBeNull();
   });
 
+  it("rejogar uma fase concluída oferece a próxima liberada, não a seguinte na ordem", async () => {
+    fetchMock.mockResolvedValue(serverLevels("completed", "completed", "completed", "unlocked"));
+    const u = user();
+    render(<GameProgression />);
+    await screen.findByRole("heading", { name: "Escolha uma fase" });
+
+    await u.click(levelButton(2));
+    await u.click(screen.getByRole("button", { name: "Vencer a fase" }));
+
+    expect(await screen.findByRole("button", { name: "Ir para a Fase 4" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ir para a Fase 3" })).toBeNull();
+  });
+
   it("voltar às fases leva à tela de seleção", async () => {
     fetchMock.mockResolvedValue(AFTER_LEVEL_1);
     const u = user();
