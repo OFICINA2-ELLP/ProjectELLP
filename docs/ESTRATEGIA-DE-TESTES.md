@@ -23,6 +23,8 @@ Atende RNF05 (suítes de teste no front e no back) e RNF09 (CI com linter e test
 
 Não há teste ponta a ponta com navegador nesta sprint: o custo de manter o login do Google em automação não compensa para uma equipe de 4 pessoas.
 
+**Movimentação e colisão no backend:** o backend não simula o jogo (README, "Componentes e responsabilidades": o motor roda só no navegador). Essas regras são testadas no frontend (`engine.test.ts` e `GameCanvas.test.tsx`). No backend, as regras equivalentes são as de desbloqueio e persistência de fases (`LevelsService`, `ProgressService`), cobertas por testes unitários e de integração.
+
 ## 3. Métrica de cobertura
 
 - **Métrica:** cobertura de **linhas** e de **ramos (branches)**.
@@ -36,7 +38,7 @@ Não há teste ponta a ponta com navegador nesta sprint: o custo de manter o log
 
 | Parte | Linhas | Ramos | Testes |
 |---|---:|---:|---:|
-| Backend | 97,75% | 78,81% | 48 unitários + 16 de integração |
+| Backend | 99,43% | 82,20% | 50 unitários + 21 de integração |
 | Frontend | 100% | 98,55% | 76 |
 
 - **Como evoluir:** o limiar só sobe. Quando entrar a integração do frontend com a API, ela passa a fazer parte da medição.
@@ -59,16 +61,16 @@ Legenda: **Auto** = teste automatizado existente; **Manual** = verificado no rot
 | RF10 | Colisão com inimigo atualiza o contador; aviso "Você bateu em um inimigo" e sumiço após 3 s | `engine.test.ts`, `GameCanvas.test.tsx` | Auto |
 | RF11 | Vence só na zona final com todas as moedas; fase concluída e `onWin`, com e sem moedas pendentes | `engine.test.ts`, `GameCanvas.test.tsx` | Auto |
 | RF12 | `restart` zera moedas, mortes e posição; tecla R e botão "Jogar novamente" | `engine.test.ts`, `GameCanvas.test.tsx` | Auto |
-| RF13 | Login Google: state anti-CSRF, e-mail verificado, cookie `httpOnly`, redirecionamento; `/me` | `auth/*.spec.ts`, `app.e2e-spec.ts`, `lib/session.test.ts` | Auto |
-| RF14 | `PUT /progress/:levelId` grava e é idempotente (upsert por usuário e fase) | `progress.service.spec.ts`, `app.e2e-spec.ts` | Auto (backend); a chamada do frontend ao concluir a fase é Pendente |
+| RF13 | Login Google: state anti-CSRF, e-mail verificado, cookie `httpOnly`, redirecionamento; `/me`; conflito 409 na corrida entre dois logins com o mesmo e-mail | `auth/*.spec.ts`, `app.e2e-spec.ts`, `lib/session.test.ts` | Auto |
+| RF14 | `PUT /progress/:levelId` grava e é idempotente (upsert por usuário e fase); ignora `userId` enviado no corpo ou na query | `progress.service.spec.ts`, `app.e2e-spec.ts` | Auto (backend); a chamada do frontend ao concluir a fase é Pendente |
 | RF15 | `GET /progress` devolve `currentLevelId` para retomar | `progress.service.spec.ts` | Auto (backend); o frontend retomar a fase é Pendente |
 | RF16 | Catálogo com fases em ordem; as 4 fases do seed | `levels.service.spec.ts`, `levels.test.ts` | Auto |
-| RF17 | Próxima fase só libera após concluir a anterior; `403` em fase bloqueada, `404` em inexistente | `levels.service.spec.ts`, `app.e2e-spec.ts` | Auto |
+| RF17 | Próxima fase só libera após concluir a anterior; não permite pular fases, `403` em fase bloqueada, `404` em inexistente | `levels.service.spec.ts`, `app.e2e-spec.ts` | Auto |
 | RF18 | `GET /levels` informa `unlocked`, `locked` e `completed` | `levels.controller.spec.ts`, `levels.service.spec.ts` | Auto (backend); seletor de fases no frontend é Pendente |
-| RF19 | `summary` com concluídas, total e fase atual | `progress.service.spec.ts` | Auto (backend); tela de histórico é Pendente |
+| RF19 | `summary` com concluídas, total e fase atual (`null` quando todas foram concluídas) | `progress.service.spec.ts` | Auto (backend); tela de histórico é Pendente |
 | RF20 | `POST /auth/logout` limpa o cookie e responde 200 | `auth.controller.spec.ts`, `app.e2e-spec.ts` | Auto (backend); botão de sair: Manual |
 | RF21 | Banco de perguntas válido; `pickQuestion` sorteia do banco | `levels.test.ts` | Auto |
-| RNF08 | Rotas privadas sem cookie ou com JWT inválido respondem `401` | `jwt-auth.guard.spec.ts`, `app.e2e-spec.ts` | Auto |
+| RNF08 | Rotas privadas sem cookie, ou com JWT adulterado, expirado, de outro segredo ou sem `sub`, respondem `401` | `jwt-auth.guard.spec.ts`, `app.e2e-spec.ts` | Auto |
 | RNF10 | `/me` devolve só id, e-mail e nome | `me.controller.spec.ts` | Auto |
 
 ## 5. Como rodar
