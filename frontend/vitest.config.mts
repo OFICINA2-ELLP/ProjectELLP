@@ -15,9 +15,11 @@ export default defineConfig({
       // Só o que tem lógica testável: motor do jogo, regras de sessão e componentes.
       include: [
         "src/game/engine.ts",
+        "src/game/input.ts",
         "src/game/questions.ts",
         "src/lib/**/*.ts",
         "src/components/GameCanvas.tsx",
+        "src/components/TouchControls.tsx",
         "src/components/GameProgression.tsx",
         "src/components/SessionNotice.tsx",
       ],
