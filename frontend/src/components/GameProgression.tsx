@@ -192,8 +192,11 @@ export default function GameProgression() {
     );
   }
 
-  const wonIndex = won ? LEVELS.findIndex((level) => level.id === won.id) : -1;
-  const next: Level | undefined = wonIndex >= 0 ? LEVELS[wonIndex + 1] : undefined;
+  // Primeira fase liberada pelo servidor, e não a seguinte na ordem do catálogo:
+  // rejogar uma fase já concluída não pode oferecer outra fase concluída.
+  const next: Level | undefined = won
+    ? LEVELS.find((level) => statusOf(statuses, level) === "unlocked")
+    : undefined;
   // A próxima fase só aparece depois que o servidor confirmou o salvamento e a liberou.
   const canGoNext = save === "saved" && next !== undefined && statusOf(statuses, next) !== "locked";
 

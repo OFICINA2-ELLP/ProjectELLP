@@ -309,28 +309,121 @@ Os scripts `test` e `typecheck` serão adicionados junto com os testes automatiz
 - [ ] (Sprint 2) O botão Entrar com o Google leva à tela do Google e volta para `/jogo` logado.
 
 ## Documentação e Diagramas
-Os diagramas abaixo descrevem o sistema. Foram elaborados com PlantUML, Mermaid e dbdiagram.io.
 
-* Diagrama de Casos de Uso
-* Diagrama de Atividades
-* Diagrama de Classes
-* Diagrama do Banco de Dados
+### Diagrama de Casos de Uso
 
-## Diagrama de Casos de Uso
-<p align="center"> <img width="1125" height="827" alt="Diagrama de Casos de Uso do sistema ELLP" src="https://github.com/user-attachments/assets/2cecd0fa-9902-4642-885b-afa242555233" /> <br> <em>Figura 1 – Diagrama de Casos de Uso: interações do aluno com o sistema e com o serviço de autenticação do Google.</em> </p>
+```mermaid
+flowchart TD
+    Aluno["Aluno"] --> Login["Entrar com Google"]
+    Login --> Google["Google OAuth"]
+    Aluno --> Sair["Sair da conta"]
+    Aluno --> Fases["Selecionar ou retomar uma fase liberada"]
+    Aluno --> Jogar["Mover o personagem e reiniciar a fase"]
+    Aluno --> Responder["Responder perguntas de lógica"]
+    Aluno --> Concluir["Concluir a fase e salvar o progresso"]
+```
 
-## Diagrama de Atividades
-<p align="center"> <img width="651" height="908" alt="Diagrama de Atividades - parte 1" src="https://github.com/user-attachments/assets/cb6afdd6-ccb8-4d3f-a80b-e158c380ced9" /> <br> <em>Figura 2 – Diagrama de Atividades (parte 1): fluxo do jogador, da autenticação até a montagem da sequência de comandos.</em> </p> <p align="center"> <img width="651" height="908" alt="Diagrama de Atividades - parte 2" src="https://github.com/user-attachments/assets/890783ea-57eb-4868-9da1-b024e6c37b7c" /> <br> <em>Figura 3 – Diagrama de Atividades (parte 2): execução dos comandos, tratamento de colisão, conclusão da fase e salvamento do progresso.</em> </p>
+### Diagrama de Atividades
 
-## Diagrama de Classes
-<p align="center"> <img width="1747" height="537" alt="Diagrama de Classes do domínio do sistema" src="https://github.com/user-attachments/assets/79690eaa-1d9e-4ccf-aff3-35b8c60c32b1" /> <br> <em>Figura 4 – Diagrama de Classes: entidades do domínio (usuário, fase, progresso) e a lógica de execução de comandos (MotorDeJogo).</em> </p>
+```mermaid
+flowchart TD
+    Login["Entrar com Google"] --> Catalogo["Consultar fases e progresso"]
+    Catalogo --> Selecionar["Selecionar fase liberada ou concluída"]
+    Selecionar --> Jogar["Mover o personagem pelo mapa"]
+    Jogar --> Evento{"O que aconteceu?"}
+    Evento -->|Colisão com inimigo| Reiniciar["Voltar ao início e contar uma morte"]
+    Evento -->|Tocou uma moeda| Pergunta{"Acertou a pergunta?"}
+    Evento -->|Chegou ao final com todas as moedas| Salvar["Enviar conclusão à API"]
+    Evento -->|Pressionou R| Zerar["Reiniciar a fase e zerar moedas e mortes"]
+    Evento -->|Segue jogando| Jogar
+    Pergunta -->|Não| Reiniciar
+    Pergunta -->|Sim| Retomar["Coletar moeda e aguardar 3 segundos"]
+    Reiniciar --> Jogar
+    Zerar --> Jogar
+    Retomar --> Jogar
+    Salvar --> Confirmar{"Salvou e atualizou o catálogo?"}
+    Confirmar -->|Sim| Proxima["Oferecer a próxima fase liberada, se houver"]
+    Confirmar -->|Falha| Erro["Exibir erro e permitir nova tentativa"]
+    Confirmar -->|Sessão expirada| Login
+    Erro --> Salvar
+```
 
-## Diagrama do Banco de Dados
+### Diagrama de Classes
 
+O diagrama mostra os componentes e tipos do jogo no frontend. A engine é um módulo de funções.
 
-<p align="center"> <img width="901" height="820" alt="Diagrama de BD" src="https://github.com/user-attachments/assets/7e0a6cc3-548c-49f9-8929-af03c28e6110" /> <br> <em>Figura 5 – Diagrama do Banco de Dados (PostgreSQL): usuários, fases, obstáculos, progresso por fase e histórico de tentativas.</em> </p>
+```mermaid
+classDiagram
+    direction TB
+    class GameProgression
+    class GameCanvas
+    class Engine {
+        <<module>>
+        createState(level)
+        step(level, state, input, dt)
+        answerQuestion(level, state, correct)
+        restart(level, state)
+    }
+    class Level {
+        id
+        startZone
+        goalZone
+        walls
+    }
+    class GameState {
+        player
+        collected
+        deaths
+        status
+        countdown
+    }
+    class EnemyDef
+    class CoinDef
+    class Question
+
+    GameProgression --> GameCanvas : monta a fase selecionada
+    GameCanvas --> Engine : executa a simulação
+    GameCanvas --> GameState : mantém o estado da partida
+    GameCanvas --> Question : exibe a pergunta atual
+    Engine ..> Level : lê a configuração
+    Engine ..> GameState : atualiza o estado
+    Level *-- EnemyDef
+    Level *-- CoinDef
+```
+
+### Diagrama do Banco de Dados (DER)
+
+O diagrama segue o [schema Prisma](backend/prisma/schema.prisma). Cada par `userId` e `levelId` pode ter apenas um registro em `Progress`. Paredes, inimigos, moedas e perguntas são definidos no frontend.
+
+```mermaid
+erDiagram
+    USER ||--o{ PROGRESS : registra
+    LEVEL ||--o{ PROGRESS : identifica
+    USER {
+        string id PK
+        string googleId UK
+        string email UK
+        string name
+        datetime createdAt
+        datetime updatedAt
+    }
+    LEVEL {
+        string id PK
+        int order UK
+        string name
+    }
+    PROGRESS {
+        string id PK
+        string userId FK
+        string levelId FK
+        boolean completed
+        datetime createdAt
+        datetime updatedAt
+    }
+```
 
 ---
+
 
 ## Planejamento e Cronograma do Projeto
 

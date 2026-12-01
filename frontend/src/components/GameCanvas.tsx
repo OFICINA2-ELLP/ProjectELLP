@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { answerQuestion, createState, restart, step } from "@/game/engine";
 import { KEY_DIRECTIONS, TOUCH_KEYS, readInput, type TouchDirection } from "@/game/input";
 import { level1 } from "@/game/level1";
-import { pickQuestion } from "@/game/questions";
+import { createQuestionPicker } from "@/game/questions";
 import type { GameState, GameStatus, Level, Question } from "@/game/types";
 import TouchControls from "./TouchControls";
 
@@ -105,8 +105,10 @@ function GameSession({
   const stateRef = useRef<GameState>(createState(level));
   // Direções seguradas no direcional de toque; somam com as do teclado em `readInput`.
   const touchRef = useRef<Set<string>>(new Set());
+  const dialogRef = useRef<HTMLDivElement>(null);
   const firstOptionRef = useRef<HTMLButtonElement>(null);
   const questionRef = useRef<Question | null>(null);
+  const questionPickerRef = useRef<(() => Question) | null>(null);
   const onWinRef = useRef(onWin);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -132,6 +134,21 @@ function GameSession({
   useEffect(() => {
     if (hasQuestion) firstOptionRef.current?.focus();
   }, [hasQuestion]);
+
+  const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab") return;
+    const buttons = dialogRef.current?.querySelectorAll<HTMLButtonElement>("button");
+    if (!buttons?.length) return;
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const handleRestart = useCallback(() => {
     restart(level, stateRef.current);
@@ -170,6 +187,7 @@ function GameSession({
     const normalize = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (stateRef.current.status === "question") return;
       const key = normalize(event.key);
       if (key in KEY_DIRECTIONS) {
         event.preventDefault();
@@ -203,7 +221,10 @@ function GameSession({
       }
       draw(ctx, level, state);
 
-      if (state.status === "question") questionRef.current ??= pickQuestion();
+      if (state.status === "question" && !questionRef.current) {
+        questionPickerRef.current ??= createQuestionPicker(level.id);
+        questionRef.current = questionPickerRef.current();
+      }
 
       const deaths = state.deaths;
       const coins = state.collected.filter(Boolean).length;
@@ -319,6 +340,8 @@ function GameSession({
       {hud.question && (
         // Tela cheia e rolável: em celular o mapa é pequeno demais para pergunta + 4 respostas.
         <div
+          ref={dialogRef}
+          onKeyDown={onDialogKeyDown}
           role="dialog"
           aria-modal="true"
           aria-labelledby="pergunta-titulo"
