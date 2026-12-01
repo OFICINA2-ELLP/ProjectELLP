@@ -10,7 +10,7 @@ const QUESTION: Question = {
   correctIndex: 1,
 };
 
-vi.mock("@/game/questions", () => ({ pickQuestion: () => QUESTION }));
+vi.mock("@/game/questions", () => ({ createQuestionPicker: () => () => QUESTION }));
 
 // Sala aberta 200x100; jogador de 20 px a 100 px/s, então 1 quadro de 50 ms = 5 px.
 function makeLevel(overrides: Partial<Level> = {}): Level {
