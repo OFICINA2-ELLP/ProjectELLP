@@ -456,6 +456,114 @@ describe('Catálogo e progresso autenticados (e2e, issue #41)', () => {
     expect((progressA.body as ProgressBody).summary.completed).toBe(1);
   });
 
+  it('rejeita token adulterado, expirado ou de outro segredo (401)', async () => {
+    const payload = { sub: 'u1', email: 'u1@example.com', name: 'u1' };
+    const valid = await jwt.signAsync(payload);
+    const tokens = {
+      adulterado: `${valid.slice(0, -2)}xx`,
+      expirado: await jwt.signAsync(payload, { expiresIn: '-1s' }),
+      'outro segredo': await new JwtService({
+        secret: 'outro-segredo-qualquer',
+      }).signAsync(payload),
+      'sem sub': await jwt.signAsync({ email: 'u1@example.com' }),
+      lixo: 'nao-e-um-jwt',
+    };
+
+    for (const [motivo, token] of Object.entries(tokens)) {
+      for (const route of ['/me', '/levels', '/progress']) {
+        const response = await request(app.getHttpServer())
+          .get(route)
+          .set('Cookie', `session=${token}`);
+        expect([motivo, route, response.status]).toEqual([motivo, route, 401]);
+      }
+    }
+  });
+
+  it('usuário novo começa sem progresso e com a fase 1 para jogar', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', await cookieFor('novo'))
+      .expect(200);
+
+    expect(response.body as ProgressBody).toEqual({
+      items: [],
+      summary: { completed: 0, total: 4, currentLevelId: 'level-1' },
+    });
+  });
+
+  it('não permite pular fases, mesmo com uma anterior concluída', async () => {
+    const cookie = await cookieFor('u1');
+    await request(app.getHttpServer())
+      .put('/progress/level-1')
+      .set('Cookie', cookie)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .put('/progress/level-3')
+      .set('Cookie', cookie)
+      .expect(403);
+
+    const progress = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect((progress.body as ProgressBody).items).toHaveLength(1);
+  });
+
+  it('conclui todas as fases em ordem e o resumo fica sem fase atual', async () => {
+    const cookie = await cookieFor('u1');
+    const next: Array<string | null> = [];
+
+    for (const id of ['level-1', 'level-2', 'level-3', 'level-4']) {
+      const response = await request(app.getHttpServer())
+        .put(`/progress/${id}`)
+        .set('Cookie', cookie)
+        .expect(200);
+      next.push((response.body as { nextLevelId: string | null }).nextLevelId);
+    }
+    expect(next).toEqual(['level-2', 'level-3', 'level-4', null]);
+
+    const progress = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', cookie)
+      .expect(200);
+    const body = progress.body as ProgressBody;
+    expect(body.items.map((item) => item.levelId)).toEqual([
+      'level-1',
+      'level-2',
+      'level-3',
+      'level-4',
+    ]);
+    expect(body.summary).toEqual({
+      completed: 4,
+      total: 4,
+      currentLevelId: null,
+    });
+  });
+
+  it('ignora userId enviado no corpo ou na query: vale só a sessão', async () => {
+    const cookieA = await cookieFor('u1');
+    const cookieB = await cookieFor('u2');
+
+    await request(app.getHttpServer())
+      .put('/progress/level-1?userId=u2')
+      .set('Cookie', cookieA)
+      .send({ userId: 'u2' })
+      .expect(200);
+
+    const progressB = await request(app.getHttpServer())
+      .get('/progress?userId=u1')
+      .set('Cookie', cookieB)
+      .expect(200);
+    expect((progressB.body as ProgressBody).items).toEqual([]);
+
+    const progressA = await request(app.getHttpServer())
+      .get('/progress')
+      .set('Cookie', cookieA)
+      .expect(200);
+    expect((progressA.body as ProgressBody).items).toHaveLength(1);
+  });
+
   afterEach(async () => {
     await app.close();
   });

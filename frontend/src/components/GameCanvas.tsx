@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { answerQuestion, createState, restart, step } from "@/game/engine";
 import { level1 } from "@/game/level1";
-import { pickQuestion } from "@/game/questions";
+import { createQuestionPicker } from "@/game/questions";
 import type { GameState, GameStatus, Input, Level, Question } from "@/game/types";
 
 const KEY_DIRECTIONS: Record<string, { dx?: -1 | 1; dy?: -1 | 1 }> = {
@@ -126,6 +126,7 @@ function GameSession({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef<GameState>(createState(level));
   const questionRef = useRef<Question | null>(null);
+  const questionPickerRef = useRef<(() => Question) | null>(null);
   const onWinRef = useRef(onWin);
   const [hud, setHud] = useState<Hud>(INITIAL_HUD);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -207,7 +208,10 @@ function GameSession({
       }
       draw(ctx, level, state);
 
-      if (state.status === "question") questionRef.current ??= pickQuestion();
+      if (state.status === "question" && !questionRef.current) {
+        questionPickerRef.current ??= createQuestionPicker(level.id);
+        questionRef.current = questionPickerRef.current();
+      }
 
       const deaths = state.deaths;
       const coins = state.collected.filter(Boolean).length;
