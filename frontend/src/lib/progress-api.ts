@@ -116,9 +116,13 @@ export function parsePerformance(payload: unknown): Performance {
       : {};
 
   return {
-    completed: items.filter((item) => item.completed).length,
+    completed: typeof summary.completed === "number"
+      ? toCount(summary.completed)
+      : items.filter((item) => item.completed).length,
     total: toCount(summary.total),
-    totalAttempts: items.reduce((sum, item) => sum + item.attempts, 0),
+    totalAttempts: typeof summary.totalAttempts === "number"
+      ? toCount(summary.totalAttempts)
+      : items.reduce((sum, item) => sum + item.attempts, 0),
     items,
   };
 }
