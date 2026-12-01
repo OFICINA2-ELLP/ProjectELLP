@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { answerQuestion, createState, step } from "../src/game/engine";
 import { LEVEL_2_MAP } from "../src/game/level2";
 import { LEVELS } from "../src/game/levels";
-import type { Input } from "../src/game/types";
+import { createQuestionPicker } from "../src/game/questions";
+import type { Input, Question } from "../src/game/types";
 
 const FRAMES_PER_SECOND = 60;
 const INPUTS: Record<string, Input> = {
@@ -56,3 +57,27 @@ for (const level of LEVELS) {
   assert.ok(state.collected.every(Boolean), `${level.name}: colete todas as moedas`);
   console.log(`${level.name} (${level.id}): venceu a 60 Hz, com ${level.coins.length} moeda(s) e 0 mortes.`);
 }
+
+const allPrompts = new Set<string>();
+for (const level of LEVELS) {
+  const pickQuestion = createQuestionPicker(level.id);
+  let previous: Question | undefined;
+
+  for (let cycle = 0; cycle < 10; cycle++) {
+    const cyclePrompts = new Set<string>();
+    for (let draw = 0; draw < 4; draw++) {
+      const question = pickQuestion();
+      assert.notEqual(question.prompt, previous?.prompt, level.id);
+      assert.ok(!cyclePrompts.has(question.prompt), level.id);
+      assert.equal(new Set(question.options).size, 4);
+      assert.ok(question.options[question.correctIndex]);
+      if (cycle === 0) {
+        assert.ok(!allPrompts.has(question.prompt), level.id);
+        allPrompts.add(question.prompt);
+      }
+      cyclePrompts.add(question.prompt);
+      previous = question;
+    }
+  }
+}
+console.log(`Perguntas: ${allPrompts.size} enunciados exclusivos, sem repetição no ciclo ou entre sorteios consecutivos.`);
