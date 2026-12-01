@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createState, step } from "./engine";
 import { LEVELS } from "./levels";
-import { pickQuestion, questions } from "./questions";
+import { createQuestionPicker } from "./questions";
 
 describe("RF01 e RF16 - fases", () => {
   it("tem fases com IDs únicos no formato level-<n>", () => {
@@ -39,17 +39,34 @@ describe("RF01 e RF16 - fases", () => {
   });
 });
 
-describe("RF21 - banco de perguntas", () => {
-  it("cada pergunta tem opções e um índice correto válido", () => {
-    expect(questions.length).toBeGreaterThan(0);
-    questions.forEach((q) => {
-      expect(q.options.length).toBeGreaterThanOrEqual(2);
-      expect(q.correctIndex).toBeGreaterThanOrEqual(0);
-      expect(q.correctIndex).toBeLessThan(q.options.length);
+describe("RF21 - banco de perguntas por fase", () => {
+  it("oferece quatro perguntas exclusivas por fase, com alternativas válidas", () => {
+    const prompts = LEVELS.flatMap(({ id }) => {
+      const pickQuestion = createQuestionPicker(id);
+      const round = Array.from({ length: 4 }, pickQuestion);
+      for (const question of round) {
+        expect(new Set(question.options).size).toBe(4);
+        expect(question.correctIndex).toBeGreaterThanOrEqual(0);
+        expect(question.correctIndex).toBeLessThan(question.options.length);
+      }
+      return round.map(({ prompt }) => prompt);
     });
+
+    expect(prompts).toHaveLength(16);
+    expect(new Set(prompts).size).toBe(16);
   });
 
-  it("pickQuestion sorteia uma pergunta do banco", () => {
-    for (let i = 0; i < 20; i++) expect(questions).toContain(pickQuestion());
+  it.each(LEVELS.map(({ id }) => id))("%s evita repetir perguntas dentro e entre ciclos", (id) => {
+    const pickQuestion = createQuestionPicker(id);
+    const firstCycle = Array.from({ length: 4 }, pickQuestion);
+    const secondCycle = Array.from({ length: 4 }, pickQuestion);
+
+    expect(new Set(firstCycle).size).toBe(4);
+    expect(new Set(secondCycle)).toEqual(new Set(firstCycle));
+    expect(secondCycle[0]).not.toBe(firstCycle[3]);
+  });
+
+  it("informa quando uma fase não tem perguntas cadastradas", () => {
+    expect(() => createQuestionPicker("fase-inexistente")).toThrow(/sem perguntas/);
   });
 });
