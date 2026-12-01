@@ -20,21 +20,33 @@ type StoredProgress = {
   userId: string;
   levelId: string;
   completed: boolean;
+  attempts: number;
   createdAt: Date;
   updatedAt: Date;
 };
 
 type ProgressUpsertArgs = {
   where: { userId_levelId: { userId: string; levelId: string } };
-  create: { userId: string; levelId: string; completed: boolean };
-  update: { completed: boolean };
+  create: {
+    userId: string;
+    levelId: string;
+    completed: boolean;
+    attempts: number;
+  };
+  update: { completed: boolean; attempts: { increment: number } };
 };
 
 type ProgressBody = {
-  items: Array<{ levelId: string; completed: boolean; updatedAt: string }>;
+  items: Array<{
+    levelId: string;
+    completed: boolean;
+    attempts: number;
+    updatedAt: string;
+  }>;
   summary: {
     completed: number;
     total: number;
+    totalAttempts: number;
     currentLevelId: string | null;
   };
 };
@@ -58,9 +70,10 @@ class FakePrismaService {
       Promise.resolve(
         this.records
           .filter((record) => record.userId === where.userId)
-          .map(({ levelId, completed, updatedAt }) => ({
+          .map(({ levelId, completed, attempts, updatedAt }) => ({
             levelId,
             completed,
+            attempts,
             updatedAt,
           })),
       ),
@@ -82,10 +95,13 @@ class FakePrismaService {
       );
 
       if (existing) {
-        Object.assign(existing, update, { updatedAt: new Date() });
+        existing.completed = update.completed;
+        existing.attempts += update.attempts.increment;
+        existing.updatedAt = new Date();
         return Promise.resolve({
           levelId: existing.levelId,
           completed: existing.completed,
+          attempts: existing.attempts,
           updatedAt: existing.updatedAt,
         });
       }
@@ -100,6 +116,7 @@ class FakePrismaService {
       return Promise.resolve({
         levelId: record.levelId,
         completed: record.completed,
+        attempts: record.attempts,
         updatedAt: record.updatedAt,
       });
     }),
@@ -381,11 +398,12 @@ describe('Catálogo e progresso autenticados (e2e, issue #41)', () => {
     expect((progress.body as ProgressBody).summary).toEqual({
       completed: 1,
       total: 4,
+      totalAttempts: 1,
       currentLevelId: 'level-2',
     });
   });
 
-  it('repete a conclusão sem duplicar o registro', async () => {
+  it('soma mortes à tentativa vencedora sem duplicar o registro', async () => {
     const cookie = await cookieFor('u1');
     await request(app.getHttpServer())
       .put('/progress/level-1')
@@ -394,16 +412,20 @@ describe('Catálogo e progresso autenticados (e2e, issue #41)', () => {
     const second = await request(app.getHttpServer())
       .put('/progress/level-1')
       .set('Cookie', cookie)
+      .send({ deaths: 3 })
       .expect(200);
 
     expect(second.body).toEqual(
-      expect.objectContaining({ alreadyCompleted: true }),
+      expect.objectContaining({ alreadyCompleted: true, attempts: 5 }),
     );
     const progress = await request(app.getHttpServer())
       .get('/progress')
       .set('Cookie', cookie)
       .expect(200);
-    expect((progress.body as ProgressBody).items).toHaveLength(1);
+    const body = progress.body as ProgressBody;
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0].attempts).toBe(5);
+    expect(body.summary.totalAttempts).toBe(5);
   });
 
   it('rejeita fase bloqueada, ID inválido e fase inexistente', async () => {
@@ -446,7 +468,12 @@ describe('Catálogo e progresso autenticados (e2e, issue #41)', () => {
       .expect(200);
     expect(progressB.body as ProgressBody).toEqual({
       items: [],
-      summary: { completed: 0, total: 4, currentLevelId: 'level-1' },
+      summary: {
+        completed: 0,
+        total: 4,
+        totalAttempts: 0,
+        currentLevelId: 'level-1',
+      },
     });
 
     const progressA = await request(app.getHttpServer())
@@ -487,7 +514,12 @@ describe('Catálogo e progresso autenticados (e2e, issue #41)', () => {
 
     expect(response.body as ProgressBody).toEqual({
       items: [],
-      summary: { completed: 0, total: 4, currentLevelId: 'level-1' },
+      summary: {
+        completed: 0,
+        total: 4,
+        totalAttempts: 0,
+        currentLevelId: 'level-1',
+      },
     });
   });
 
@@ -537,6 +569,7 @@ describe('Catálogo e progresso autenticados (e2e, issue #41)', () => {
     expect(body.summary).toEqual({
       completed: 4,
       total: 4,
+      totalAttempts: 4,
       currentLevelId: null,
     });
   });
