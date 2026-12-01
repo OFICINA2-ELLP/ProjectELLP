@@ -1,0 +1,84 @@
+name: CI
+
+# Lint, testes com cobertura e build, um job por pasta do monorepo (RNF05 e RNF09).
+# Os PRs vão para a branch test (docs/CONTRIBUTING.md); main recebe só merges de test.
+on:
+  pull_request:
+    branches: [test, main]
+  push:
+    branches: [test, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (lint, testes, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # Gera o Prisma Client (tipos); não precisa de banco nem de variáveis de ambiente.
+      - run: npx prisma generate
+      - run: npm run lint
+      # Falha se linhas ou ramos ficarem abaixo de 70% (coverageThreshold no package.json).
+      - run: npm run test:cov
+      - run: npm run test:e2e
+      - run: npm run build
+      # Mostra linhas, branches, funções e statements na página da execução (aba Summary).
+      - name: Resumo da cobertura da API
+        if: always()
+        run: >
+          node ../.github/scripts/coverage-summary.mjs "Cobertura do backend (API)"
+          coverage/coverage-summary.json src/levels/progress.service.ts src/levels/levels.service.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage
+          path: backend/coverage
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (lint, testes, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      # Falha se linhas ou ramos ficarem abaixo de 70% (thresholds em vitest.config.mts).
+      - run: npm run test:cov
+      - run: npm run validate:levels
+      - run: npm run build
+      - name: Resumo da cobertura do frontend e da engine
+        if: always()
+        run: >
+          node ../.github/scripts/coverage-summary.mjs "Cobertura do frontend (engine do jogo)"
+          coverage/coverage-summary.json src/game/engine.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore

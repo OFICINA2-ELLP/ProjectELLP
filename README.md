@@ -13,7 +13,7 @@ Este sistema foi desenvolvido como projeto da disciplina de **Oficina de Integra
 
 ### Como o jogo funciona
 
-O aluno controla um quadrado vermelho com as setas do teclado (ou WASD) por um labirinto cheio de círculos azuis em movimento. Cada fase tem moedas: ao tocar uma moeda, o jogo pausa e aparece uma pergunta de lógica de programação. Acertar coleta a moeda e inicia uma contagem de 3 segundos; errar devolve o jogador ao início. Para vencer, é preciso coletar todas as moedas e chegar à zona de chegada (verde). A dificuldade cresce a cada fase, e a próxima só é liberada depois de concluir a anterior.
+O aluno controla um quadrado vermelho com as setas do teclado, WASD ou o direcional na tela em dispositivos de toque, por um labirinto cheio de círculos azuis em movimento. Cada fase tem moedas: ao tocar uma moeda, o jogo pausa e aparece uma pergunta de lógica de programação. Acertar coleta a moeda e inicia uma contagem de 3 segundos; errar devolve o jogador ao início. Para vencer, é preciso coletar todas as moedas e chegar à zona de chegada (verde). A dificuldade cresce a cada fase, e a próxima só é liberada depois de concluir a anterior.
 
 ---
 
@@ -93,7 +93,7 @@ O sistema segue uma arquitetura **cliente-servidor em três camadas**, com front
 | Componente | Responsabilidade | Não faz |
 |---|---|---|
 | **Front-end (Next.js)** | Telas de login e de jogo, renderização em Canvas, motor do jogo (movimento, colisões, moedas, perguntas), chamadas à API | Não guarda dados de forma definitiva; não valida identidade |
-| **Back-end (NestJS)** | Login com Google, emissão e validação do JWT, regras de desbloqueio de fases, gravação e consulta de progresso, documentação Swagger | Não simula o jogo |
+| **Back-end (NestJS)** | Login com Google, emissão e validação do JWT, regras de desbloqueio de fases, gravação e consulta de progresso | Não simula o jogo |
 | **Banco (PostgreSQL / Supabase)** | Usuários, fases, progresso por fase e histórico de tentativas | Não contém lógica de jogo |
 | **Google OAuth 2.0** | Autentica o usuário e informa nome, e-mail e identificador | Não conhece o progresso |
 
@@ -101,18 +101,67 @@ O sistema segue uma arquitetura **cliente-servidor em três camadas**, com front
 
 ### API REST prevista
 
-Documentação interativa (Swagger/OpenAPI) em `/docs` quando o back-end estiver no ar (RNF07).
+Veja o [contrato da API](docs/CONTRATO-DE-INTEGRACAO.md). A interface Swagger prevista no RNF07 ainda está pendente.
 
 | Método | Rota | Acesso | Descrição | Requisitos |
 |:---:|---|:---:|---|---|
 | GET | `/auth/google` | Público | Inicia o login com Google | RF13 |
 | GET | `/auth/google/callback` | Público | Recebe o retorno do Google e emite o JWT | RF13, RNF08 |
-| POST | `/auth/logout` | JWT | Encerra a sessão (limpa o cookie) | RF20 |
+| POST | `/auth/logout` | Público | Encerra a sessão (limpa o cookie) | RF20 |
 | GET | `/me` | JWT | Dados do usuário logado | RF13 |
 | GET | `/levels` | JWT | Lista as fases com situação (bloqueada, liberada, concluída) | RF16, RF17, RF18 |
 | GET | `/progress` | JWT | Progresso e resumo de desempenho | RF14, RF15, RF19 |
-| PUT | `/progress/:levelId` | JWT | Registra tentativa ou conclusão da fase | RF14, RF17 |
+| PUT | `/progress/:levelId` | JWT | Registra a conclusão e soma tentativas (`deaths` opcional) | RF14, RF17 |
 | GET | `/health` | Público | Verificação de saúde (usada pelo Railway) | — |
+
+### Catálogo e progresso autenticados (#41)
+
+Todas as rotas abaixo leem o usuário do cookie `session`; não aceitam `userId` no corpo nem na query, garantindo o isolamento entre contas.
+
+`GET /levels` devolve o catálogo na ordem do seed, com `status` em `unlocked` (liberada), `locked` (bloqueada) ou `completed` (concluída). Um usuário novo recebe apenas `level-1` liberado; cada fase seguinte é liberada quando todas as anteriores foram concluídas — na prática, quando a imediatamente anterior foi concluída.
+
+```json
+[
+  { "id": "level-1", "order": 1, "name": "Fase 1", "status": "completed" },
+  { "id": "level-2", "order": 2, "name": "Fase 2", "status": "unlocked" },
+  { "id": "level-3", "order": 3, "name": "Fase 3", "status": "locked" },
+  { "id": "level-4", "order": 4, "name": "Fase 4", "status": "locked" }
+]
+```
+
+`GET /progress` devolve os registros do usuário e um resumo com a fase atual para retomada:
+
+```json
+{
+  "items": [
+    {
+      "levelId": "level-1",
+      "completed": true,
+      "attempts": 4,
+      "updatedAt": "2026-11-29T12:00:00.000Z"
+    }
+  ],
+  "summary": {
+    "completed": 1,
+    "total": 4,
+    "totalAttempts": 4,
+    "currentLevelId": "level-2"
+  }
+}
+```
+
+`PUT /progress/:levelId` marca a conclusão usando o par único `(userId, levelId)`, portanto chamadas repetidas não criam registros duplicados. O ID precisa seguir o formato `level-<n>`; fases inexistentes retornam `404` e fases bloqueadas retornam `403`. O corpo pode incluir `{ "deaths": 3 }`. O valor deve ser inteiro de 0 a 1000 e, quando omitido, vale 0. Cada PUT soma `deaths + 1` ao total da fase. Uma resposta perdida após o servidor salvar pode fazer um novo PUT contar a mesma vitória novamente. Partidas abandonadas ficam fora da contagem. `nextLevelId` indica a próxima fase liberada.
+
+```json
+{
+  "levelId": "level-1",
+  "completed": true,
+  "attempts": 4,
+  "updatedAt": "2026-11-29T12:00:00.000Z",
+  "alreadyCompleted": false,
+  "nextLevelId": "level-2"
+}
+```
 
 ### Estrutura do repositório
 
@@ -148,13 +197,13 @@ ProjectELLP/
 
 ## Configuração de Ambiente
 
-> **Situação atual:** apenas o `frontend/` existe no repositório. Os passos do `backend/` descrevem a estrutura prevista para a Sprint 2 e serão revistos quando a pasta for criada.
+> **Situação atual:** o repositório contém `frontend/` (Sprint 1) e `backend/` (Sprint 2). As credenciais reais ficam apenas nos arquivos `.env` locais.
 
 ### Pré-requisitos
 
 | Ferramenta | Versão | Observação |
 |---|---|---|
-| Node.js | 20.9 ou superior (recomendado 22 LTS) | Exigência do Next.js 16 |
+| Node.js | 22.13 ou superior na série 22 | Ambiente do CI e compatibilidade com os testes |
 | npm | 10 ou superior | Vem com o Node.js |
 | Git | Qualquer versão recente | |
 | Conta Google Cloud | — | Credenciais OAuth (Sprint 2) |
@@ -162,16 +211,14 @@ ProjectELLP/
 
 Extensões úteis do VS Code: ESLint, Tailwind CSS IntelliSense e Prisma.
 
-### 1. Clonar e rodar o front-end
+### 1. Clonar a branch de integração
 
 ```bash
-git clone https://github.com/<organizacao>/ProjectELLP.git
-cd ProjectELLP/frontend
-npm install
-npm run dev
+git clone --branch test https://github.com/OFICINA2-ELLP/ProjectELLP.git
+cd ProjectELLP
 ```
 
-Abra http://localhost:3000. O front-end não precisa de variáveis de ambiente enquanto o back-end não existir.
+Configure as variáveis e o banco nas etapas seguintes. O jogo usa o backend para autenticação e progresso.
 
 ### 2. Variáveis de ambiente (Sprint 2)
 
@@ -187,13 +234,13 @@ cp frontend/.env.example frontend/.env.local
 | Variável | Exemplo | Descrição |
 |---|---|---|
 | `PORT` | `3001` | Porta da API |
-| `DATABASE_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:6543/postgres?pgbouncer=true` | Conexão usada pela aplicação (pooler do Supabase) |
-| `DIRECT_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:5432/postgres` | Conexão direta, usada nas migrations |
+| `DATABASE_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1` | Aplicação: pooler transacional do Supabase |
+| `DIRECT_URL` | `postgresql://postgres.<ref>:<senha>@<host>.pooler.supabase.com:5432/postgres` | Migrations: pooler em modo sessão do Supabase (IPv4) |
 | `JWT_SECRET` | texto longo e aleatório | Assinatura do token. Nunca reutilizar entre ambientes |
 | `JWT_EXPIRES_IN` | `1d` | Validade do token |
 | `GOOGLE_CLIENT_ID` | `<id>.apps.googleusercontent.com` | Credencial OAuth |
 | `GOOGLE_CLIENT_SECRET` | `<segredo>` | Credencial OAuth |
-| `GOOGLE_CALLBACK_URL` | `http://localhost:3001/auth/google/callback` | Deve ser idêntica à cadastrada no Google |
+| `GOOGLE_CALLBACK_URL` | `http://localhost:3000/api/auth/google/callback` | Deve ser idêntica à cadastrada no Google; em produção, `https://<app>.vercel.app/api/auth/google/callback` |
 | `FRONTEND_URL` | `http://localhost:3000` | Para onde o back redireciona após o login |
 
 **`frontend/.env.local`**
@@ -202,7 +249,7 @@ cp frontend/.env.example frontend/.env.local
 |---|---|---|
 | `API_URL` | `http://localhost:3001` | Destino do proxy `/api/*` (usado só no servidor do Next.js) |
 
-> **Atenção:** o `.gitignore` do front-end ignora `.env*`, o que também esconde o `.env.example`. Acrescente a linha `!.env.example` ao `.gitignore` de cada pasta para ele ser versionado. Os arquivos `.env` e `.env.local` com segredos **nunca** devem ir para o GitHub.
+> **Atenção:** o `.gitignore` do front-end ignora `.env*`, mas mantém a exceção `!.env.example` para o modelo ser versionado. Os arquivos `.env` e `.env.local` com segredos **nunca** devem ir para o GitHub.
 
 ### 3. Credenciais do Google (Sprint 2)
 
@@ -210,18 +257,18 @@ cp frontend/.env.example frontend/.env.local
 2. Em **APIs e serviços > Tela de permissão OAuth**, escolha o tipo **Externo**, preencha o nome do app e adicione os escopos `email` e `profile`.
 3. Enquanto o app estiver em modo de teste, **só os e-mails cadastrados como usuários de teste conseguem entrar**. Cadastre os e-mails da equipe e do professor, ou publique o app.
 4. Em **Credenciais > Criar credenciais > ID do cliente OAuth**, escolha **Aplicativo da Web**.
-5. Em **URIs de redirecionamento autorizados**, adicione `http://localhost:3001/auth/google/callback` e, depois do deploy, a URL de produção equivalente.
+5. Em **URIs de redirecionamento autorizados**, adicione `http://localhost:3000/api/auth/google/callback` e, depois do deploy, `https://<app>.vercel.app/api/auth/google/callback`. O retorno sempre passa pelo rewrite `/api/*` do Next.js.
 6. Copie o ID e o segredo para `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`.
 
 ### 4. Banco de dados no Supabase (Sprint 2)
 
 1. Crie um projeto em [supabase.com](https://supabase.com) e guarde a senha do banco.
-2. Em **Project Settings > Database > Connection string**, copie a conexão do pooler (porta 6543) para `DATABASE_URL`, com `?pgbouncer=true` no final, e a conexão direta (porta 5432) para `DIRECT_URL`.
+2. Em **Project Settings > Database > Connection string**, copie o pooler transacional (porta 6543) para `DATABASE_URL`, com `?pgbouncer=true&connection_limit=1`, e o **pooler em modo sessão** (porta 5432) para `DIRECT_URL`. Não use a conexão direta `db.<ref>.supabase.co`: ela é IPv6 no plano gratuito e falha em redes/CI IPv4.
 3. Com o `backend/` criado, aplique o schema:
 
 ```bash
 cd backend
-npm install
+npm ci
 npx prisma migrate dev     # cria as tabelas e gera o Prisma Client
 npx prisma db seed         # cadastra as fases
 ```
@@ -230,17 +277,16 @@ npx prisma db seed         # cadastra as fases
 
 ```bash
 # Terminal 1 - back-end (Sprint 2)
-cd backend && npm run start:dev      # http://localhost:3001  (Swagger em /docs)
+cd backend && npm run start:dev      # http://localhost:3001
 
 # Terminal 2 - front-end
-cd frontend && npm run dev           # http://localhost:3000
+cd frontend && npm ci && npm run dev # http://localhost:3000
 ```
 
 | Serviço | Endereço |
 |---|---|
 | Front-end | http://localhost:3000 |
 | API | http://localhost:3001 |
-| Swagger | http://localhost:3001/docs |
 
 ### Scripts do front-end
 
@@ -251,40 +297,141 @@ cd frontend && npm run dev           # http://localhost:3000
 | `npm run start` | Serve a versão de produção gerada pelo `build` |
 | `npm run lint` | Verifica o estilo do código (ESLint) |
 
-Os scripts `test` e `typecheck` serão adicionados junto com os testes automatizados (Sprint 2).
+### Testes e cobertura
+
+| Pasta | Comandos |
+|---|---|
+| `frontend/` | `npm test`, `npm run test:cov`, `npm run validate:levels` |
+| `backend/` | `npx prisma generate`, `npm run test:cov`, `npm run test:e2e` |
+
+Veja a [estratégia de testes](docs/ESTRATEGIA-DE-TESTES.md).
 
 ### Como saber se o ambiente está certo
 
-- [ ] `node -v` mostra 20.9 ou superior.
+- [ ] `node -v` mostra 22.13 ou superior na série 22.
 - [ ] `npm run dev` sobe sem erros e http://localhost:3000 abre a tela de login.
 - [ ] `npm run lint` termina sem erros.
 - [ ] Em `/jogo`, o quadrado vermelho se move com as setas e o jogo reinicia com a tecla R.
-- [ ] (Sprint 2) http://localhost:3001/docs abre o Swagger.
+- [ ] http://localhost:3001/health retorna `200`.
 - [ ] (Sprint 2) O botão Entrar com o Google leva à tela do Google e volta para `/jogo` logado.
 
 ## Documentação e Diagramas
-Os diagramas abaixo descrevem o sistema. Foram elaborados com PlantUML, Mermaid e dbdiagram.io.
 
-* Diagrama de Casos de Uso
-* Diagrama de Atividades
-* Diagrama de Classes
-* Diagrama do Banco de Dados
+### Diagrama de Casos de Uso
 
-## Diagrama de Casos de Uso
-<p align="center"> <img width="1125" height="827" alt="Diagrama de Casos de Uso do sistema ELLP" src="https://github.com/user-attachments/assets/2cecd0fa-9902-4642-885b-afa242555233" /> <br> <em>Figura 1 – Diagrama de Casos de Uso: interações do aluno com o sistema e com o serviço de autenticação do Google.</em> </p>
+```mermaid
+flowchart TD
+    Aluno["Aluno"] --> Login["Entrar com Google"]
+    Login --> Google["Google OAuth"]
+    Aluno --> Sair["Sair da conta"]
+    Aluno --> Fases["Selecionar ou retomar uma fase liberada"]
+    Aluno --> Jogar["Mover por teclado ou toque e reiniciar a fase"]
+    Aluno --> Responder["Responder perguntas de lógica"]
+    Aluno --> Concluir["Concluir a fase e salvar o progresso"]
+```
 
-## Diagrama de Atividades
-<p align="center"> <img width="651" height="908" alt="Diagrama de Atividades - parte 1" src="https://github.com/user-attachments/assets/cb6afdd6-ccb8-4d3f-a80b-e158c380ced9" /> <br> <em>Figura 2 – Diagrama de Atividades (parte 1): fluxo do jogador, da autenticação até a montagem da sequência de comandos.</em> </p> <p align="center"> <img width="651" height="908" alt="Diagrama de Atividades - parte 2" src="https://github.com/user-attachments/assets/890783ea-57eb-4868-9da1-b024e6c37b7c" /> <br> <em>Figura 3 – Diagrama de Atividades (parte 2): execução dos comandos, tratamento de colisão, conclusão da fase e salvamento do progresso.</em> </p>
+### Diagrama de Atividades
 
-## Diagrama de Classes
-<p align="center"> <img width="1747" height="537" alt="Diagrama de Classes do domínio do sistema" src="https://github.com/user-attachments/assets/79690eaa-1d9e-4ccf-aff3-35b8c60c32b1" /> <br> <em>Figura 4 – Diagrama de Classes: entidades do domínio (usuário, fase, progresso) e a lógica de execução de comandos (MotorDeJogo).</em> </p>
+```mermaid
+flowchart TD
+    Login["Entrar com Google"] --> Catalogo["Consultar fases e progresso"]
+    Catalogo --> Selecionar["Selecionar fase liberada ou concluída"]
+    Selecionar --> Jogar["Mover o personagem pelo mapa"]
+    Jogar --> Evento{"O que aconteceu?"}
+    Evento -->|Colisão com inimigo| Reiniciar["Voltar ao início e contar uma morte"]
+    Evento -->|Tocou uma moeda| Pergunta{"Acertou a pergunta?"}
+    Evento -->|Chegou ao final com todas as moedas| Salvar["Enviar conclusão à API"]
+    Evento -->|Pressionou R| Zerar["Reiniciar a fase e zerar moedas e mortes"]
+    Evento -->|Segue jogando| Jogar
+    Pergunta -->|Não| Reiniciar
+    Pergunta -->|Sim| Retomar["Coletar moeda e aguardar 3 segundos"]
+    Reiniciar --> Jogar
+    Zerar --> Jogar
+    Retomar --> Jogar
+    Salvar --> Confirmar{"Salvou e atualizou o catálogo?"}
+    Confirmar -->|Sim| Proxima["Oferecer a próxima fase liberada, se houver"]
+    Confirmar -->|Falha| Erro["Exibir erro e permitir nova tentativa"]
+    Confirmar -->|Sessão expirada| Login
+    Erro --> Salvar
+```
 
-## Diagrama do Banco de Dados
+### Diagrama de Classes
 
+O diagrama mostra os componentes e tipos do jogo no frontend. A engine é um módulo de funções.
 
-<p align="center"> <img width="901" height="820" alt="Diagrama de BD" src="https://github.com/user-attachments/assets/7e0a6cc3-548c-49f9-8929-af03c28e6110" /> <br> <em>Figura 5 – Diagrama do Banco de Dados (PostgreSQL): usuários, fases, obstáculos, progresso por fase e histórico de tentativas.</em> </p>
+```mermaid
+classDiagram
+    direction TB
+    class GameProgression
+    class GameCanvas
+    class Engine {
+        <<module>>
+        createState(level)
+        step(level, state, input, dt)
+        answerQuestion(level, state, correct)
+        restart(level, state)
+    }
+    class Level {
+        id
+        startZone
+        goalZone
+        walls
+    }
+    class GameState {
+        player
+        collected
+        deaths
+        status
+        countdown
+    }
+    class EnemyDef
+    class CoinDef
+    class Question
+
+    GameProgression --> GameCanvas : monta a fase selecionada
+    GameCanvas --> Engine : executa a simulação
+    GameCanvas --> GameState : mantém o estado da partida
+    GameCanvas --> Question : exibe a pergunta atual
+    Engine ..> Level : lê a configuração
+    Engine ..> GameState : atualiza o estado
+    Level *-- EnemyDef
+    Level *-- CoinDef
+```
+
+### Diagrama do Banco de Dados (DER)
+
+O diagrama segue o [schema Prisma](backend/prisma/schema.prisma). Cada par `userId` e `levelId` pode ter apenas um registro em `Progress`. Paredes, inimigos, moedas e perguntas são definidos no frontend.
+
+```mermaid
+erDiagram
+    USER ||--o{ PROGRESS : registra
+    LEVEL ||--o{ PROGRESS : identifica
+    USER {
+        string id PK
+        string googleId UK
+        string email UK
+        string name
+        datetime createdAt
+        datetime updatedAt
+    }
+    LEVEL {
+        string id PK
+        int order UK
+        string name
+    }
+    PROGRESS {
+        string id PK
+        string userId FK
+        string levelId FK
+        boolean completed
+    int attempts
+        datetime createdAt
+        datetime updatedAt
+    }
+```
 
 ---
+
 
 ## Planejamento e Cronograma do Projeto
 
@@ -321,10 +468,10 @@ O desenvolvimento do **ProjectELLP** segue a metodologia ágil **Scrum**, dividi
 
 | Pendência | Requisito | Por que importa |
 |---|:---:|---|
-| Testes automatizados da lógica do jogo (movimento, colisão com paredes e inimigos, moedas, resposta certa e errada, vitória) | RNF05 | A execução dos testes faz parte do vídeo de entrega. Ainda não há nenhum teste no repositório |
+| Testes automatizados da lógica do jogo (movimento, colisão com paredes e inimigos, moedas, resposta certa e errada, vitória) | RNF05 | Implementados na Sprint 2. A execução faz parte do vídeo de entrega. |
 | Esteira de CI no GitHub Actions (lint e testes a cada Pull Request) | RNF09 | É barata de configurar e protege todo o desenvolvimento da Sprint 2 |
-| Botões direcionais na tela | RF04, RNF02 | Hoje o jogo só responde ao teclado, o que impede o uso em tablets e celulares |
-| Verificação em Chrome, Edge, Firefox e Safari | RNF01 | Nenhuma verificação registrada |
+| Botões direcionais na tela | RF04, RNF02 | Implementados na issue #44. Consulte a [matriz de validação](docs/validacao-navegadores.md). |
+| Verificação em Chrome, Edge, Firefox e Safari | RNF01 | Chromium validado por emulação. A [matriz de validação](docs/validacao-navegadores.md) registra os ambientes reais pendentes. |
 | Issues e quadro Kanban refletindo o estado real | Entregável | Faz parte da avaliação |
 
 ### Sprint 2 — Autenticação, Backend, Persistência e Progressão (Entrega: 30/11/2026)
@@ -347,7 +494,7 @@ O desenvolvimento do **ProjectELLP** segue a metodologia ágil **Scrum**, dividi
 |:---:|---|---|
 | **Recuperação S1** | 20/10 a 24/10 (24/10 é sábado) | Pendências da Sprint 1 (tabela acima): testes, CI, botões na tela e verificação nos navegadores |
 | **M1** | 26/10 a 06/11 | `backend/` criado, schema Prisma e migrations, projeto no Supabase, login com Google e logout (RF13, RF20) |
-| **M2** | 09/11 a 19/11 | API de progresso (RF14, RF15), integração do front com a API, fases 2 a 5 e seleção de fases (RF16 a RF18) |
+| **M2** | 09/11 a 19/11 | API de progresso (RF14, RF15), integração do front com a API, fases 2 a 4 e seleção de fases (RF16 a RF18) |
 | **M3** | 20/11 a 26/11 | Histórico de desempenho (RF19), banco de perguntas (RF21), Swagger, testes do back-end, deploy na Vercel e no Railway. **Congelamento de escopo em 26/11** |
 | **Buffer** | 27/11 a 29/11 | Correção de bugs, documentação final, vídeo e ensaio da apresentação |
 

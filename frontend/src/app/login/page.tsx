@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Suspense } from "react";
+import SessionNotice from "@/components/SessionNotice";
 
 export const metadata: Metadata = {
   title: "Entrar | ELLP",
@@ -45,21 +46,18 @@ export default function LoginPage() {
           Entre para continuar de onde você parou.
         </p>
 
-        {/* TODO: integrar login com Google (OAuth 2.0) — RF13 */}
-        <button
-          type="button"
+        <Suspense>
+          <SessionNotice />
+        </Suspense>
+
+        {/* Navegação completa (não <Link>): o backend redireciona ao Google e, no retorno, ao jogo. */}
+        <a
+          href="/api/auth/google"
           className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
         >
           <GoogleIcon />
           Entrar com o Google
-        </button>
-
-        <Link
-          href="/jogo"
-          className="mt-3 block text-center text-sm font-medium text-indigo-600 hover:underline"
-        >
-          Jogar fase de demonstração
-        </Link>
+        </a>
 
         <p className="mt-6 text-center text-xs text-slate-500">
           Projeto de extensão ELLP · UTFPR Cornélio Procópio
