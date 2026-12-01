@@ -17,7 +17,9 @@ O direcional só aparece em telas de toque (`pointer: coarse`). Com mouse ele fi
 
 ## Resultados
 
-Validação automatizada: Playwright com Chromium 158 e emulação de dispositivo (tamanho de tela, toque e `pointer: coarse`), em 30/11/2026. O toque foi enviado pelo protocolo do Chrome (`Input.dispatchTouchEvent`), e a posição do jogador foi lida dos pixels do canvas. Para chegar à pergunta, o teste joga de verdade até a moeda, usando o próprio direcional.
+Validação em Chromium 158 com emulação de dispositivo (tamanho de tela, toque e `pointer: coarse`), em 30/11/2026. O toque foi enviado pelo protocolo do Chrome (`Input.dispatchTouchEvent`), e a posição do jogador foi lida dos pixels do canvas. Para chegar à pergunta, o teste joga de verdade até a moeda, usando o próprio direcional.
+
+> **Reprodutibilidade:** esta execução foi local e o script não está versionado; não há suíte Playwright no repositório nem no CI. Os ✅ abaixo registram o resultado daquela execução, mas não são reproduzíveis automaticamente — refaça a lista de "Como registrar uma linha nova" a cada mudança de toque, layout ou diálogo.
 
 | Navegador | Dispositivo / tela | Ambiente | Teclado | Toque | Diálogo | Canvas e HUD | Observações |
 | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -22,7 +22,7 @@ Se o código e este documento divergirem, vale o código: corrija o documento no
 | GET | `/me` | Cookie | — | `200` usuário (seção 3.1) | RF13 |
 | GET | `/levels` | Cookie | — | `200` catálogo (seção 3.2) | RF16, RF17, RF18 |
 | GET | `/progress` | Cookie | — | `200` progresso (seção 3.3) | RF14, RF15, RF19 |
-| PUT | `/progress/:levelId` | Cookie | **sem corpo** | `200` conclusão (seção 3.4) | RF14, RF17 |
+| PUT | `/progress/:levelId` | Cookie | `{ deaths?: number }` | `200` conclusão (seção 3.4) | RF14, RF17 |
 | GET | `/health` | Público | — | `200` `{ "status": "ok" }` | — |
 
 `GET /auth/google` e o callback são navegação do navegador (links e redirecionamentos), não chamadas `fetch`.
@@ -53,19 +53,20 @@ Ordenado por `order`. `status` é `unlocked` (liberada), `locked` (bloqueada) ou
 
 ```json
 {
-  "items": [{ "levelId": "level-1", "completed": true, "updatedAt": "2026-11-29T12:00:00.000Z" }],
-  "summary": { "completed": 1, "total": 4, "currentLevelId": "level-2" }
+  "items": [{ "levelId": "level-1", "completed": true, "attempts": 4, "updatedAt": "2026-11-29T12:00:00.000Z" }],
+  "summary": { "completed": 1, "total": 4, "totalAttempts": 4, "currentLevelId": "level-2" }
 }
 ```
 
 ### 3.4 `PUT /progress/:levelId`
 
-Idempotente: repetir a chamada não duplica nem altera o registro além de `updatedAt`. `alreadyCompleted` diz se já estava concluída antes desta chamada; `nextLevelId` é a próxima fase liberada (`null` se não há).
+O corpo pode incluir `{ "deaths": 3 }`. O valor deve ser inteiro de 0 a 1000 e, quando omitido, vale 0. Cada PUT soma `deaths + 1` ao total da fase. Uma resposta perdida após o servidor salvar pode fazer um novo PUT contar a mesma vitória novamente. Partidas abandonadas ficam fora da contagem. `alreadyCompleted` diz se já estava concluída antes desta chamada; `nextLevelId` é a próxima fase liberada (`null` se não há).
 
 ```json
 {
   "levelId": "level-1",
   "completed": true,
+  "attempts": 4,
   "updatedAt": "2026-11-29T12:00:00.000Z",
   "alreadyCompleted": false,
   "nextLevelId": "level-2"
@@ -116,7 +117,7 @@ Corpo padrão do NestJS, igual em todas as rotas (exceto onde há redirecionamen
 | Decisão | Valor |
 |---|---|
 | Autenticação | Google OAuth 2.0 → JWT em cookie `httpOnly` (RNF08) |
-| Progresso | Salvo pelo frontend ao concluir a fase (`PUT /progress/:levelId`, sem corpo); o backend confia no resultado (README, "Decisões arquiteturais") |
+| Progresso | Salvo pelo frontend ao concluir a fase (`PUT /progress/:levelId`, com `deaths` opcional); o backend confia no resultado (README, "Decisões arquiteturais") |
 | Isolamento entre usuários | Sempre pelo cookie; coberto por teste (`app.e2e-spec.ts`) |
 | Branch de integração e destino dos PRs | `test` (`docs/CONTRIBUTING.md`) |
 
@@ -130,9 +131,7 @@ Preencher **Dono** e **Data** para as pendências abertas na reunião da equipe.
 | 3 | Garantir **acesso de todos ao Google Cloud** (cliente OAuth e URIs de redirecionamento) | A definir | A definir | Aberta |
 | 4 | Garantir **acesso de todos ao Supabase** (projeto, strings de conexão `DATABASE_URL` e `DIRECT_URL`) | A definir | A definir | Aberta |
 | 5 | Marcar a **reunião com o professor** | A definir | A definir | Aberta |
-| 6 | Frontend: chamar `PUT /progress/:levelId` ao concluir a fase e `GET /progress` para retomar (RF14, RF15) | A definir | A definir | Aberta |
-| 7 | Frontend: seletor de fases com `GET /levels` (RF18) e tela de resumo (RF19) | A definir | A definir | Aberta |
-| 8 | Backend: documentação Swagger em `/docs` (RNF07). O README já a promete, mas o pacote não está instalado | A definir | A definir | Aberta |
+| 8 | Backend: documentação Swagger em `/docs` (RNF07). A implementação segue pendente | A definir | A definir | Aberta |
 | 9 | Backend: regenerar o `package-lock.json`, que estava fora de sincronia com o `package.json` e quebrava o `npm ci` | Equipe | 30/11/2026 | Resolvida nesta PR: lockfile atualizado e validado com `npm ci` |
 
 ### 6.3 Regra de mudança
@@ -141,6 +140,6 @@ Qualquer mudança de rota, payload, ID ou código de erro deve atualizar este ar
 
 ## 7. Como validar a integração
 
-- Backend, regras e erros: `npm run test:e2e` em `backend/` cobre 401, 400, 403, 404, idempotência e isolamento entre usuários.
+- Backend, regras e erros: `npm run test:e2e` em `backend/` cobre 401, 400, 403, 404, contagem de tentativas e isolamento entre usuários.
 - Ambiente local: backend em `http://localhost:3001`, frontend em `http://localhost:3000`; `GET http://localhost:3001/health` deve responder `{ "status": "ok" }`.
 - Estratégia completa de testes: `docs/ESTRATEGIA-DE-TESTES.md`.
