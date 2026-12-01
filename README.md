@@ -32,8 +32,6 @@ O aluno controla um quadrado vermelho com as setas do teclado, WASD ou o direcio
 | Hospedagem Backend | Railway | Sprint 2 |
 | Modelagem e Diagramas | PlantUML, Mermaid, dbdiagram.io | Em uso |
 
-> O HeroUI constava na lista de tecnologias, mas não é usado no código. A interface usa apenas Tailwind CSS. Se a equipe decidir adotá-lo, volta para a tabela.
-
 ---
 
 ## Requisitos funcionais
