@@ -15,15 +15,37 @@ describe('ProgressController', () => {
   beforeEach(() => completeLevel.mockReset());
 
   it('rejeita um levelId fora do formato esperado', () => {
-    expect(() => controller.complete(req, 'nivel-1')).toThrow(
+    expect(() => controller.complete(req, 'nivel-1', {})).toThrow(
       BadRequestException,
     );
     expect(completeLevel).not.toHaveBeenCalled();
   });
 
   it('usa o usuário da sessão, nunca um ID recebido no corpo', async () => {
-    await controller.complete(req, 'level-2');
+    await controller.complete(req, 'level-2', {});
 
-    expect(completeLevel).toHaveBeenCalledWith('u1', 'level-2');
+    expect(completeLevel).toHaveBeenCalledWith('u1', 'level-2', 0);
   });
+
+  it('repassa as mortes da partida', async () => {
+    await controller.complete(req, 'level-2', { deaths: 5 });
+
+    expect(completeLevel).toHaveBeenCalledWith('u1', 'level-2', 5);
+  });
+
+  it('aceita o corpo ausente (cliente antigo)', async () => {
+    await controller.complete(req, 'level-2', undefined);
+
+    expect(completeLevel).toHaveBeenCalledWith('u1', 'level-2', 0);
+  });
+
+  it.each([-1, 1.5, 1001, '3', null, NaN])(
+    'rejeita deaths inválido (%p)',
+    (deaths) => {
+      expect(() => controller.complete(req, 'level-2', { deaths })).toThrow(
+        BadRequestException,
+      );
+      expect(completeLevel).not.toHaveBeenCalled();
+    },
+  );
 });

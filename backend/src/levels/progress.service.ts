@@ -5,6 +5,7 @@ import { LevelsService } from './levels.service';
 export interface ProgressItem {
   levelId: string;
   completed: boolean;
+  attempts: number;
   updatedAt: string;
 }
 
@@ -13,6 +14,7 @@ export interface ProgressResponse {
   summary: {
     completed: number;
     total: number;
+    totalAttempts: number;
     currentLevelId: string | null;
   };
 }
@@ -33,7 +35,12 @@ export class ProgressService {
     const [records, catalog] = await Promise.all([
       this.prisma.progress.findMany({
         where: { userId },
-        select: { levelId: true, completed: true, updatedAt: true },
+        select: {
+          levelId: true,
+          completed: true,
+          attempts: true,
+          updatedAt: true,
+        },
         orderBy: { level: { order: 'asc' } },
       }),
       this.levels.listForUser(userId),
@@ -43,22 +50,31 @@ export class ProgressService {
       items: records.map((record) => ({
         levelId: record.levelId,
         completed: record.completed,
+        attempts: record.attempts,
         updatedAt: record.updatedAt.toISOString(),
       })),
       summary: {
         completed: catalog.filter((level) => level.status === 'completed')
           .length,
         total: catalog.length,
+        totalAttempts: records.reduce(
+          (sum, record) => sum + record.attempts,
+          0,
+        ),
         currentLevelId:
           catalog.find((level) => level.status === 'unlocked')?.id ?? null,
       },
     };
   }
 
-  /** Upsert pela chave (userId, levelId): repetir a conclusão não duplica. */
+  /**
+   * Upsert pela chave (userId, levelId): nunca duplica o registro. Cada vitória
+   * soma `deaths + 1` tentativas (as mortes da partida mais a que venceu).
+   */
   async completeLevel(
     userId: string,
     levelId: string,
+    deaths = 0,
   ): Promise<CompletedLevelResponse> {
     await this.levels.assertUnlocked(userId, levelId);
 
@@ -67,11 +83,18 @@ export class ProgressService {
       select: { completed: true },
     });
 
+    const attempts = deaths + 1;
+
     const record = await this.prisma.progress.upsert({
       where: { userId_levelId: { userId, levelId } },
-      create: { userId, levelId, completed: true },
-      update: { completed: true },
-      select: { levelId: true, completed: true, updatedAt: true },
+      create: { userId, levelId, completed: true, attempts },
+      update: { completed: true, attempts: { increment: attempts } },
+      select: {
+        levelId: true,
+        completed: true,
+        attempts: true,
+        updatedAt: true,
+      },
     });
 
     const catalog = await this.levels.listForUser(userId);
@@ -79,6 +102,7 @@ export class ProgressService {
     return {
       levelId: record.levelId,
       completed: record.completed,
+      attempts: record.attempts,
       updatedAt: record.updatedAt.toISOString(),
       alreadyCompleted: previous?.completed ?? false,
       nextLevelId:

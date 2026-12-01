@@ -1,34 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { answerQuestion, createState, restart, step } from "@/game/engine";
+import { KEY_DIRECTIONS, TOUCH_KEYS, readInput, type TouchDirection } from "@/game/input";
 import { level1 } from "@/game/level1";
 import { createQuestionPicker } from "@/game/questions";
-import type { GameState, GameStatus, Input, Level, Question } from "@/game/types";
-
-const KEY_DIRECTIONS: Record<string, { dx?: -1 | 1; dy?: -1 | 1 }> = {
-  ArrowUp: { dy: -1 },
-  ArrowDown: { dy: 1 },
-  ArrowLeft: { dx: -1 },
-  ArrowRight: { dx: 1 },
-  w: { dy: -1 },
-  s: { dy: 1 },
-  a: { dx: -1 },
-  d: { dx: 1 },
-};
-
-function readInput(pressed: Set<string>): Input {
-  let dx = 0;
-  let dy = 0;
-
-  pressed.forEach((key) => {
-    const direction = KEY_DIRECTIONS[key];
-    dx += direction?.dx ?? 0;
-    dy += direction?.dy ?? 0;
-  });
-
-  return { dx: Math.sign(dx) as Input["dx"], dy: Math.sign(dy) as Input["dy"] };
-}
+import type { GameState, GameStatus, Level, Question } from "@/game/types";
+import TouchControls from "./TouchControls";
 
 function draw(ctx: CanvasRenderingContext2D, level: Level, state: GameState) {
   const { width, height, startZone, goalZone, walls, coins, playerSize } = level;
@@ -125,6 +103,10 @@ function GameSession({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef<GameState>(createState(level));
+  // Direções seguradas no direcional de toque; somam com as do teclado em `readInput`.
+  const touchRef = useRef<Set<string>>(new Set());
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const firstOptionRef = useRef<HTMLButtonElement>(null);
   const questionRef = useRef<Question | null>(null);
   const questionPickerRef = useRef<(() => Question) | null>(null);
   const onWinRef = useRef(onWin);
@@ -148,12 +130,38 @@ function GameSession({
     onWinRef.current = onWin;
   }, [onWin]);
 
+  const hasQuestion = hud.question !== null;
+  useEffect(() => {
+    if (hasQuestion) firstOptionRef.current?.focus();
+  }, [hasQuestion]);
+
+  const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab") return;
+    const buttons = dialogRef.current?.querySelectorAll<HTMLButtonElement>("button");
+    if (!buttons?.length) return;
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   const handleRestart = useCallback(() => {
     restart(level, stateRef.current);
     questionRef.current = null;
     setHud(INITIAL_HUD);
     setFeedback(null);
   }, [level]);
+
+  const handleTouch = useCallback((direction: TouchDirection, pressed: boolean) => {
+    const key = TOUCH_KEYS[direction];
+    if (pressed) touchRef.current.add(key);
+    else touchRef.current.delete(key);
+  }, []);
 
   const handleAnswer = useCallback((optionIndex: number) => {
     const question = questionRef.current;
@@ -179,6 +187,7 @@ function GameSession({
     const normalize = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (stateRef.current.status === "question") return;
       const key = normalize(event.key);
       if (key in KEY_DIRECTIONS) {
         event.preventDefault();
@@ -188,7 +197,11 @@ function GameSession({
       }
     };
     const onKeyUp = (event: KeyboardEvent) => pressed.delete(normalize(event.key));
-    const onBlur = () => pressed.clear();
+    const touchPressed = touchRef.current;
+    const onBlur = () => {
+      pressed.clear();
+      touchPressed.clear();
+    };
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -202,7 +215,7 @@ function GameSession({
       const state = stateRef.current;
       const wasWon = state.status === "won";
       const deathsBeforeStep = state.deaths;
-      step(level, state, readInput(pressed), dt);
+      step(level, state, readInput(pressed, touchRef.current), dt);
       if (state.deaths > deathsBeforeStep) {
         setFeedback({ kind: "collision", message: "Você bateu em um inimigo. Tente de novo!" });
       }
@@ -241,98 +254,122 @@ function GameSession({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      touchPressed.clear();
     };
   }, [handleRestart, level]);
 
   return (
-    <div className="w-full max-w-[800px]">
-      <div className="mb-3 flex items-center justify-between text-sm font-medium text-slate-700">
-        <span>{level.name}</span>
-        <span>Moedas: {hud.coins}/{level.coins.length}</span>
-        <span>Mortes: {hud.deaths}</span>
-      </div>
-
-      <div className="relative overflow-hidden rounded-2xl shadow-xl ring-1 ring-slate-300">
-        <canvas
-          ref={canvasRef}
-          width={level.width}
-          height={level.height}
-          className="block h-auto w-full"
-          aria-label="Mapa do jogo"
-        />
-
-        {feedback?.kind === "collision" && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-2xl bg-rose-500/10 ring-4 ring-inset ring-rose-600"
-          />
-        )}
-
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 grid place-items-center bg-slate-900/50 motion-safe:transition-opacity motion-safe:duration-300 ${showPhaseIntro && hud.status === "playing" && !feedback ? "opacity-100" : "opacity-0"}`}
-        >
-          <span className="rounded-lg bg-slate-900 px-4 py-2 text-2xl font-bold text-white">
-            {level.name}
-          </span>
+    // Em celular deitado o direcional fica ao lado do mapa; em pé, abaixo dele.
+    <div className="flex w-full max-w-[800px] flex-col gap-3 pointer-coarse:landscape:max-w-none pointer-coarse:landscape:flex-row pointer-coarse:landscape:items-center">
+      <div
+        className="mx-auto w-full min-w-0 flex-1"
+        // O mapa nunca fica mais alto que a tela: reduz a largura para manter a proporção.
+        style={{ maxWidth: `min(100%, 800px, calc((100dvh - 11rem) * ${level.width / level.height}))` }}
+      >
+        <div className="mb-3 flex items-center justify-between text-sm font-medium text-slate-700">
+          <span>{level.name}</span>
+          <span>Moedas: {hud.coins}/{level.coins.length}</span>
+          <span>Mortes: {hud.deaths}</span>
         </div>
 
-        {hud.question && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-900/80 p-4 text-white">
+        <div className="relative overflow-hidden rounded-2xl shadow-xl ring-1 ring-slate-300">
+          <canvas
+            ref={canvasRef}
+            width={level.width}
+            height={level.height}
+            className="block h-auto w-full"
+            aria-label="Mapa do jogo"
+          />
+
+          {feedback?.kind === "collision" && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-2xl bg-rose-500/10 ring-4 ring-inset ring-rose-600"
+            />
+          )}
+
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 grid place-items-center bg-slate-900/50 motion-safe:transition-opacity motion-safe:duration-300 ${showPhaseIntro && hud.status === "playing" && !feedback ? "opacity-100" : "opacity-0"}`}
+          >
+            <span className="rounded-lg bg-slate-900 px-4 py-2 text-2xl font-bold text-white">
+              {level.name}
+            </span>
+          </div>
+
+          {hud.status === "countdown" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/60 text-white">
+              <p className="text-sm">Resposta correta! Prepare-se…</p>
+              <p className="text-5xl font-bold sm:text-7xl">{hud.countdown}</p>
+            </div>
+          )}
+
+          {hud.status === "won" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/70 p-3 text-center text-white sm:gap-4 sm:p-4">
+              <h2 className="text-2xl font-bold sm:text-3xl">Fase concluída!</h2>
+              <p className="text-sm">Mortes: {hud.deaths}</p>
+              <button
+                type="button"
+                onClick={handleRestart}
+                className="touch-manipulation rounded-xl bg-white px-5 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+              >
+                Jogar novamente
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div role="status" className="mt-3 min-h-10">
+          {feedback && (
+            <p className="rounded-lg bg-rose-100 px-3 py-2 text-sm font-semibold text-rose-900">
+              {feedback.message}
+            </p>
+          )}
+        </div>
+
+        <p className="mt-3 text-center text-xs text-slate-500 pointer-coarse:landscape:hidden">
+          <span className="pointer-coarse:hidden">Setas ou WASD para mover · </span>
+          <span className="hidden pointer-coarse:inline">Use o direcional na tela · </span>
+          Pegue as moedas, responda às perguntas e chegue à zona verde
+          <span className="pointer-coarse:hidden"> · R reinicia</span>
+        </p>
+      </div>
+
+      <TouchControls onChange={handleTouch} />
+
+      {hud.question && (
+        // Tela cheia e rolável: em celular o mapa é pequeno demais para pergunta + 4 respostas.
+        <div
+          ref={dialogRef}
+          onKeyDown={onDialogKeyDown}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pergunta-titulo"
+          className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/85 text-white"
+        >
+          <div className="flex min-h-full flex-col items-center justify-center gap-4 p-4">
             <p className="text-xs uppercase tracking-wide text-amber-300">
               Responda para continuar
             </p>
-            <h2 className="max-w-md text-center text-lg font-bold sm:text-xl">
+            <h2 id="pergunta-titulo" className="max-w-md text-center text-lg font-bold sm:text-xl">
               {hud.question.prompt}
             </h2>
             <div className="grid w-full max-w-md gap-2 sm:grid-cols-2">
               {hud.question.options.map((option, i) => (
                 <button
                   key={option}
+                  ref={i === 0 ? firstOptionRef : undefined}
                   type="button"
                   onClick={() => handleAnswer(i)}
-                  className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-amber-100"
+                  className="min-h-11 touch-manipulation rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
                 >
                   {option}
                 </button>
               ))}
             </div>
           </div>
-        )}
-
-        {hud.status === "countdown" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/60 text-white">
-            <p className="text-sm">Resposta correta! Prepare-se…</p>
-            <p className="text-7xl font-bold">{hud.countdown}</p>
-          </div>
-        )}
-
-        {hud.status === "won" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-900/70 p-4 text-center text-white">
-            <h2 className="text-3xl font-bold">Fase concluída!</h2>
-            <p className="text-sm">Mortes: {hud.deaths}</p>
-            <button
-              type="button"
-              onClick={handleRestart}
-              className="rounded-xl bg-white px-5 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-100"
-            >
-              Jogar novamente
-            </button>
-          </div>
-        )}
-      </div>
-
-      <div role="status" className="mt-3 min-h-10">
-        {feedback && (
-          <p className="rounded-lg bg-rose-100 px-3 py-2 text-sm font-semibold text-rose-900">
-            {feedback.message}
-          </p>
-        )}
-      </div>
-
-      <p className="mt-3 text-center text-xs text-slate-500">
-        Setas ou WASD para mover · Pegue as moedas, responda às perguntas e chegue à zona verde · R reinicia
-      </p>
+        </div>
+      )}
     </div>
   );
 }

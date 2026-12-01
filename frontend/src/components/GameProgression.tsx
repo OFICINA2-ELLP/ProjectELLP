@@ -13,10 +13,13 @@ import {
 } from "../lib/progress-api";
 import GameCanvas from "./GameCanvas";
 import LevelSelect from "./LevelSelect";
+import PerformanceSummary from "./PerformanceSummary";
 
 type Statuses = Record<string, LevelStatus>;
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; statuses: Statuses };
 type Save = "idle" | "saving" | "saved" | "error";
+/** Vitória ainda não confirmada. `saved` indica que o PUT já foi aceito (só a releitura falta). */
+type PendingWin = { level: Level; deaths: number; saved: boolean };
 
 const toStatuses = (rows: LevelProgress[]): Statuses =>
   Object.fromEntries(rows.map((row) => [row.id, row.status]));
@@ -75,7 +78,7 @@ export default function GameProgression() {
   const [won, setWon] = useState<Level | null>(null);
   const [save, setSave] = useState<Save>("idle");
   // Vitória que o servidor ainda não confirmou (para "Tentar novamente").
-  const pendingWin = useRef<Level | null>(null);
+  const pendingWin = useRef<PendingWin | null>(null);
   // Só a gravação mais recente atualiza a tela.
   const latestSave = useRef(0);
 
@@ -99,12 +102,16 @@ export default function GameProgression() {
   }, [loadAttempt]);
 
   /** Envia a conclusão e só então relê as fases: quem libera a próxima é o servidor. */
-  const persist = useCallback(async (level: Level) => {
+  const persist = useCallback(async (win: PendingWin) => {
     const mine = ++latestSave.current;
-    pendingWin.current = level;
+    pendingWin.current = win;
     setSave("saving");
     try {
-      await saveCompletion(level.id);
+      // O servidor soma as tentativas a cada PUT: se ele já foi aceito, só relê as fases.
+      if (!win.saved) {
+        await saveCompletion(win.level.id, win.deaths);
+        win.saved = true;
+      }
       const rows = await fetchLevelProgress();
       if (mine !== latestSave.current) return;
       setLoad({ kind: "ready", statuses: toStatuses(rows) });
@@ -118,9 +125,9 @@ export default function GameProgression() {
 
   // Chamado uma vez por vitória pelo GameCanvas.
   const handleWin = useCallback(
-    ({ level }: { level: Level }) => {
+    ({ level, deaths }: { level: Level; deaths: number }) => {
       setWon(level);
-      void persist(level);
+      void persist({ level, deaths, saved: false });
     },
     [persist],
   );
@@ -178,6 +185,8 @@ export default function GameProgression() {
     return (
       <div className="w-full max-w-[800px]">
         <LevelSelect items={items} continueId={continueId} onSelect={startLevel} />
+        {/* A chave refaz a leitura quando o salvamento termina, para o resumo não ficar defasado. */}
+        <PerformanceSummary key={save} />
         <SaveStatus save={save} showSaved={false} onRetry={retrySave} />
       </div>
     );

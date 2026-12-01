@@ -1,5 +1,6 @@
 /**
- * Cliente da API de progresso (#40). Rotas do backend (#41): GET /levels e PUT /progress/:levelId.
+ * Cliente da API de progresso (#40, #45). Rotas do backend (#41): GET /levels, GET /progress e
+ * PUT /progress/:levelId.
  * Todo o formato de JSON esperado do backend fica neste arquivo.
  */
 
@@ -54,7 +55,75 @@ export async function fetchLevelProgress(): Promise<LevelProgress[]> {
   return parseLevelProgress(await response.json());
 }
 
-/** Registra a conclusão (PUT sem corpo). É idempotente: repetir após uma falha é seguro. */
-export async function saveCompletion(levelId: string): Promise<void> {
-  await request(`/progress/${encodeURIComponent(levelId)}`, { method: "PUT" });
+/**
+ * Registra a conclusão. O servidor mantém a fase concluída e soma `deaths + 1` às tentativas
+ * dela; por isso cada vitória deve ser enviada uma única vez.
+ */
+export async function saveCompletion(levelId: string, deaths = 0): Promise<void> {
+  await request(`/progress/${encodeURIComponent(levelId)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ deaths }),
+  });
+}
+
+export interface LevelAttempts {
+  levelId: string;
+  completed: boolean;
+  attempts: number;
+  updatedAt: string | null;
+}
+
+/** Resumo de desempenho (#45), vindo de `GET /progress`. */
+export interface Performance {
+  completed: number;
+  total: number;
+  totalAttempts: number;
+  items: LevelAttempts[];
+}
+
+const toCount = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+
+/**
+ * Contrato do backend: `GET /progress` devolve
+ * `{ items: [{ levelId, completed, attempts, updatedAt }], summary: { completed, total, totalAttempts } }`.
+ */
+export function parsePerformance(payload: unknown): Performance {
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error("Resposta inválida de /progress");
+  }
+  const body = payload as Record<string, unknown>;
+  if (!Array.isArray(body.items)) throw new Error("Resposta inválida de /progress");
+
+  const items = body.items.flatMap((item): LevelAttempts[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const row = item as Record<string, unknown>;
+    if (typeof row.levelId !== "string") return [];
+    return [
+      {
+        levelId: row.levelId,
+        completed: row.completed === true,
+        attempts: toCount(row.attempts),
+        updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : null,
+      },
+    ];
+  });
+
+  const summary =
+    typeof body.summary === "object" && body.summary !== null
+      ? (body.summary as Record<string, unknown>)
+      : {};
+
+  return {
+    completed: items.filter((item) => item.completed).length,
+    total: toCount(summary.total),
+    totalAttempts: items.reduce((sum, item) => sum + item.attempts, 0),
+    items,
+  };
+}
+
+export async function fetchPerformance(): Promise<Performance> {
+  const response = await request("/progress", { cache: "no-store" });
+  return parsePerformance(await response.json());
 }

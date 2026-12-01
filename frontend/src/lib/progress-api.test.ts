@@ -3,8 +3,10 @@ import {
   ApiError,
   UnauthorizedError,
   fetchLevelProgress,
+  fetchPerformance,
   normalizeStatus,
   parseLevelProgress,
+  parsePerformance,
   saveCompletion,
 } from "./progress-api";
 
@@ -74,12 +76,24 @@ describe("fetchLevelProgress", () => {
 });
 
 describe("saveCompletion", () => {
-  it("faz PUT sem corpo em /api/progress/:levelId", async () => {
+  it("faz PUT em /api/progress/:levelId com as mortes da partida", async () => {
     const fetchMock = stubFetch(json({}, 200));
 
-    await saveCompletion("level-2");
+    await saveCompletion("level-2", 3);
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/progress/level-2", { method: "PUT" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/progress/level-2", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deaths: 3 }),
+    });
+  });
+
+  it("sem mortes informadas envia deaths 0", async () => {
+    const fetchMock = stubFetch(json({}, 200));
+
+    await saveCompletion("level-1");
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ deaths: 0 });
   });
 
   it("codifica o id na URL", async () => {
@@ -98,5 +112,68 @@ describe("saveCompletion", () => {
     const error = await saveCompletion("level-1").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(503);
+  });
+});
+
+describe("parsePerformance", () => {
+  it("lê o formato de GET /progress", () => {
+    expect(
+      parsePerformance({
+        items: [
+          { levelId: "level-1", completed: true, attempts: 4, updatedAt: "2026-11-29T12:00:00.000Z" },
+          { levelId: "level-2", completed: false, attempts: 2, updatedAt: "2026-11-29T13:00:00.000Z" },
+        ],
+        summary: { completed: 1, total: 4, totalAttempts: 6, currentLevelId: "level-2" },
+      }),
+    ).toEqual({
+      completed: 1,
+      total: 4,
+      totalAttempts: 6,
+      items: [
+        { levelId: "level-1", completed: true, attempts: 4, updatedAt: "2026-11-29T12:00:00.000Z" },
+        { levelId: "level-2", completed: false, attempts: 2, updatedAt: "2026-11-29T13:00:00.000Z" },
+      ],
+    });
+  });
+
+  it("ignora itens inválidos e trata campos ausentes ou negativos como zero", () => {
+    expect(
+      parsePerformance({
+        items: [{ completed: true }, null, { levelId: "level-1", attempts: -3 }],
+      }),
+    ).toEqual({
+      completed: 0,
+      total: 0,
+      totalAttempts: 0,
+      items: [{ levelId: "level-1", completed: false, attempts: 0, updatedAt: null }],
+    });
+  });
+
+  it("rejeita resposta que não tem a lista de itens", () => {
+    expect(() => parsePerformance([])).toThrow();
+    expect(() => parsePerformance({ summary: {} })).toThrow();
+    expect(() => parsePerformance(null)).toThrow();
+  });
+});
+
+describe("fetchPerformance", () => {
+  it("lê /api/progress sem cache", async () => {
+    const fetchMock = stubFetch(json({ items: [], summary: { total: 4 } }));
+
+    await expect(fetchPerformance()).resolves.toEqual({
+      completed: 0,
+      total: 4,
+      totalAttempts: 0,
+      items: [],
+    });
+    expect(fetchMock).toHaveBeenCalledWith("/api/progress", { cache: "no-store" });
+  });
+
+  it("401 vira UnauthorizedError e outros erros viram ApiError", async () => {
+    stubFetch(json({}, 401));
+    await expect(fetchPerformance()).rejects.toBeInstanceOf(UnauthorizedError);
+
+    stubFetch(json({}, 500));
+    await expect(fetchPerformance()).rejects.toMatchObject({ name: "ApiError", status: 500 });
   });
 });

@@ -7,6 +7,7 @@ import { redirectToLogin } from "../lib/navigation";
 import {
   UnauthorizedError,
   fetchLevelProgress,
+  fetchPerformance,
   saveCompletion,
   type LevelStatus,
 } from "../lib/progress-api";
@@ -23,7 +24,7 @@ vi.mock("./GameCanvas", () => ({
   }) => (
     <div data-testid="canvas">
       <span>Jogando {level.name}</span>
-      <button type="button" onClick={() => onWin?.({ level, deaths: 0 })}>
+      <button type="button" onClick={() => onWin?.({ level, deaths: 2 })}>
         Vencer a fase
       </button>
     </div>
@@ -33,6 +34,7 @@ vi.mock("./GameCanvas", () => ({
 vi.mock("../lib/progress-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/progress-api")>()),
   fetchLevelProgress: vi.fn(),
+  fetchPerformance: vi.fn(),
   saveCompletion: vi.fn(),
 }));
 
@@ -40,6 +42,7 @@ vi.mock("../lib/navigation", () => ({ redirectToLogin: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchLevelProgress);
 const saveMock = vi.mocked(saveCompletion);
+const performanceMock = vi.mocked(fetchPerformance);
 
 /** Resposta do servidor: situação das fases na ordem do catálogo; as demais ficam bloqueadas. */
 const serverLevels = (...statuses: LevelStatus[]) =>
@@ -70,6 +73,7 @@ async function openLevel1AndWin(u: ReturnType<typeof user>) {
 beforeEach(() => {
   vi.resetAllMocks();
   saveMock.mockResolvedValue(undefined);
+  performanceMock.mockResolvedValue({ completed: 0, total: 4, totalAttempts: 0, items: [] });
 });
 
 afterEach(cleanup);
@@ -122,7 +126,7 @@ describe("GameProgression", () => {
     // Enquanto o servidor não responde: salvando, sem botão da próxima fase.
     expect(await screen.findByText("Salvando seu progresso…")).toBeTruthy();
     expect(saveMock).toHaveBeenCalledTimes(1);
-    expect(saveMock).toHaveBeenCalledWith("level-1");
+    expect(saveMock).toHaveBeenCalledWith("level-1", 2);
     expect(screen.queryByRole("button", { name: /Ir para a Fase 2/ })).toBeNull();
 
     saving.resolve();
@@ -148,8 +152,38 @@ describe("GameProgression", () => {
 
     expect(await screen.findByRole("button", { name: "Ir para a Fase 2" })).toBeTruthy();
     expect(saveMock).toHaveBeenCalledTimes(2);
-    expect(saveMock).toHaveBeenNthCalledWith(1, "level-1");
-    expect(saveMock).toHaveBeenNthCalledWith(2, "level-1");
+    expect(saveMock).toHaveBeenNthCalledWith(1, "level-1", 2);
+    expect(saveMock).toHaveBeenNthCalledWith(2, "level-1", 2);
+  });
+
+  it("se só a releitura falhou, tentar novamente não envia a conclusão de novo", async () => {
+    fetchMock
+      .mockResolvedValueOnce(FIRST_ACCESS)
+      .mockRejectedValueOnce(new Error("falha de rede"))
+      .mockResolvedValueOnce(AFTER_LEVEL_1);
+    const u = user();
+    render(<GameProgression />);
+
+    await openLevel1AndWin(u);
+    await screen.findByRole("alert");
+    await u.click(screen.getByRole("button", { name: "Tentar novamente" }));
+
+    expect(await screen.findByRole("button", { name: "Ir para a Fase 2" })).toBeTruthy();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("mostra o resumo de desempenho na tela de seleção", async () => {
+    fetchMock.mockResolvedValue(AFTER_LEVEL_1);
+    performanceMock.mockResolvedValue({
+      completed: 1,
+      total: 4,
+      totalAttempts: 3,
+      items: [{ levelId: "level-1", completed: true, attempts: 3, updatedAt: null }],
+    });
+    render(<GameProgression />);
+
+    expect(await screen.findByText("1 de 4")).toBeTruthy();
   });
 
   it("o erro de gravação continua visível ao voltar às fases e a Fase 2 segue bloqueada", async () => {
