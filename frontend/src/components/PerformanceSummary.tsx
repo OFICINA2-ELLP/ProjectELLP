@@ -67,7 +67,7 @@ export default function PerformanceSummary() {
     body = (
       <>
         <p className="text-sm text-slate-800">
-          Fases concluídas: <strong>{`${data.completed} de ${data.total || LEVELS.length}`}</strong>
+          Fases concluídas: <strong>{`${data.completed} de ${LEVELS.length}`}</strong>
           {" · "}
           Tentativas: <strong>{data.totalAttempts}</strong>
         </p>
