@@ -39,7 +39,7 @@ Não há teste ponta a ponta com navegador nesta sprint: o custo de manter o log
 | Parte | Linhas | Ramos | Testes |
 |---|---:|---:|---:|
 | Backend | 99,43% | 82,20% | 50 unitários + 21 de integração |
-| Frontend | 100% | 98,55% | 76 |
+| Frontend | 100% | 98,61% | 80 |
 
 - **Como evoluir:** o limiar só sobe. Quando entrar a integração do frontend com a API, ela passa a fazer parte da medição.
 
@@ -69,7 +69,7 @@ Legenda: **Auto** = teste automatizado existente; **Manual** = verificado no rot
 | RF18 | `GET /levels` informa `unlocked`, `locked` e `completed` | `levels.controller.spec.ts`, `levels.service.spec.ts` | Auto (backend); seletor de fases no frontend é Pendente |
 | RF19 | `summary` com concluídas, total e fase atual (`null` quando todas foram concluídas) | `progress.service.spec.ts` | Auto (backend); tela de histórico é Pendente |
 | RF20 | `POST /auth/logout` limpa o cookie e responde 200 | `auth.controller.spec.ts`, `app.e2e-spec.ts` | Auto (backend); botão de sair: Manual |
-| RF21 | Banco de perguntas válido; `pickQuestion` sorteia do banco | `levels.test.ts` | Auto |
+| RF21 | Quatro perguntas exclusivas por fase, alternativas válidas e sorteio sem repetição consecutiva | `levels.test.ts` | Auto |
 | RNF08 | Rotas privadas sem cookie, ou com JWT adulterado, expirado, de outro segredo ou sem `sub`, respondem `401` | `jwt-auth.guard.spec.ts`, `app.e2e-spec.ts` | Auto |
 | RNF10 | `/me` devolve só id, e-mail e nome | `me.controller.spec.ts` | Auto |
 

@@ -118,15 +118,14 @@ Corpo padrão do NestJS, igual em todas as rotas (exceto onde há redirecionamen
 | Autenticação | Google OAuth 2.0 → JWT em cookie `httpOnly` (RNF08) |
 | Progresso | Salvo pelo frontend ao concluir a fase (`PUT /progress/:levelId`, sem corpo); o backend confia no resultado (README, "Decisões arquiteturais") |
 | Isolamento entre usuários | Sempre pelo cookie; coberto por teste (`app.e2e-spec.ts`) |
-| Branch de PRs | `test` (`docs/CONTRIBUTING.md`) |
+| Branch de integração e destino dos PRs | `test` (`docs/CONTRIBUTING.md`) |
 
 ### 6.2 Pendentes (precisam de dono)
 
-Preencher a coluna **Dono** e a **Data** na reunião da equipe. Não há valores reais aqui de propósito: nada abaixo foi confirmado.
+Preencher **Dono** e **Data** para as pendências abertas na reunião da equipe.
 
 | # | Pendência | Dono | Data | Situação |
 |---|---|---|---|---|
-| 1 | Confirmar a **branch de integração** entre front e back (hoje os PRs vão para `test`; confirmar se ela continua sendo a de integração até a entrega) | A definir | A definir | Aberta |
 | 2 | Definir quem é dono do **backend**, do **frontend** e da **documentação do contrato** | A definir | A definir | Aberta |
 | 3 | Garantir **acesso de todos ao Google Cloud** (cliente OAuth e URIs de redirecionamento) | A definir | A definir | Aberta |
 | 4 | Garantir **acesso de todos ao Supabase** (projeto, strings de conexão `DATABASE_URL` e `DIRECT_URL`) | A definir | A definir | Aberta |
@@ -134,7 +133,7 @@ Preencher a coluna **Dono** e a **Data** na reunião da equipe. Não há valores
 | 6 | Frontend: chamar `PUT /progress/:levelId` ao concluir a fase e `GET /progress` para retomar (RF14, RF15) | A definir | A definir | Aberta |
 | 7 | Frontend: seletor de fases com `GET /levels` (RF18) e tela de resumo (RF19) | A definir | A definir | Aberta |
 | 8 | Backend: documentação Swagger em `/docs` (RNF07). O README já a promete, mas o pacote não está instalado | A definir | A definir | Aberta |
-| 9 | Backend: regenerar o `package-lock.json`, que estava fora de sincronia com o `package.json` e quebrava o `npm ci` | Equipe | 30/11/2026 | Resolvida: `npm install` rodado e `npm ci --dry-run` passa no backend e no frontend (falta commitar o lockfile) |
+| 9 | Backend: regenerar o `package-lock.json`, que estava fora de sincronia com o `package.json` e quebrava o `npm ci` | Equipe | 30/11/2026 | Resolvida nesta PR: lockfile atualizado e validado com `npm ci` |
 
 ### 6.3 Regra de mudança
 
